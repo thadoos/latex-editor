@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
+import { CompileStatus } from "./CompileStatus";
 import { FileTree } from "./FileTree";
 
 type SidebarView = "files" | "outline" | "bibliography";
@@ -85,6 +86,7 @@ function Bibliography() {
 }
 
 export function Sidebar() {
+  const workspace = useWorkspace();
   const { project } = useWorkspaceSnapshot();
   const [view, setView] = useState<SidebarView>("files");
 
@@ -94,6 +96,25 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
+      <div className="sidebar__titlebar">
+        <button
+          type="button"
+          className="icon-button sidebar__settings"
+          aria-label="Settings"
+          title="Settings (⌘,)"
+          onClick={() => {
+            workspace.setDialog("settings");
+          }}
+        >
+          ⚙︎
+        </button>
+      </div>
+      <div className="sidebar__project">
+        <span className="sidebar__project-name" title={project.root}>
+          {project.name}
+        </span>
+        <CompileStatus />
+      </div>
       <div className="sidebar__tabs" role="tablist">
         {VIEWS.map((item) => (
           <button

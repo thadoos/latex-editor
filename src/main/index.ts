@@ -36,8 +36,8 @@ function windowChrome(): Electron.BrowserWindowConstructorOptions {
     return {
       titleBarStyle: "hiddenInset",
       trafficLightPosition: { x: 16, y: 13 },
-      vibrancy: "sidebar",
-      visualEffectState: "followWindow",
+      vibrancy: "under-window",
+      visualEffectState: "active",
       backgroundColor: "#00000000",
     };
   }

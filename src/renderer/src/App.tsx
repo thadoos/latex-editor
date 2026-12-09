@@ -55,40 +55,45 @@ function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
 
 function ProjectWorkspace() {
   const workspace = useWorkspace();
-  const { layout } = useWorkspaceSnapshot();
-  const containerRef = useRef<HTMLElement>(null);
+  const { layout, error } = useWorkspaceSnapshot();
+  const shellRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLElement>(null);
   const showEditor = layout.viewMode !== "preview";
   const showPreview = layout.viewMode !== "source";
 
   const moveEditorSplit = (clientX: number) => {
-    const rect = containerRef.current?.getBoundingClientRect();
+    const rect = contentRef.current?.getBoundingClientRect();
     if (rect === undefined) {
       return;
     }
-    const left = rect.left + layout.sidebarWidth + SPLITTER_WIDTH;
-    const available = rect.right - left - SPLITTER_WIDTH;
+    const available = rect.width - SPLITTER_WIDTH;
     if (available > 0) {
-      workspace.setLayout({ editorFraction: clamp((clientX - left) / available, EDITOR_RANGE) });
+      workspace.setLayout({
+        editorFraction: clamp((clientX - rect.left) / available, EDITOR_RANGE),
+      });
     }
   };
 
+  const contentColumns =
+    showEditor && showPreview
+      ? `minmax(0, ${String(layout.editorFraction)}fr) ${String(SPLITTER_WIDTH)}px minmax(0, ${String(1 - layout.editorFraction)}fr)`
+      : showEditor
+        ? "minmax(0, 1fr) 0 0"
+        : "0 0 minmax(0, 1fr)";
+
   return (
-    <main
-      ref={containerRef}
-      className={`workspace workspace--${layout.viewMode}`}
+    <div
+      ref={shellRef}
+      className="shell"
       style={{
-        gridTemplateColumns: `${String(layout.sidebarWidth)}px ${String(SPLITTER_WIDTH)}px ${
-          showEditor && showPreview
-            ? `minmax(0, ${String(layout.editorFraction)}fr) ${String(SPLITTER_WIDTH)}px minmax(0, ${String(1 - layout.editorFraction)}fr)`
-            : "minmax(0, 1fr) 0 0"
-        }`,
+        gridTemplateColumns: `${String(layout.sidebarWidth)}px ${String(SPLITTER_WIDTH)}px minmax(0, 1fr)`,
       }}
     >
       <Sidebar />
       <Splitter
         label="Resize sidebar"
         onMove={(clientX) => {
-          const left = containerRef.current?.getBoundingClientRect().left ?? 0;
+          const left = shellRef.current?.getBoundingClientRect().left ?? 0;
           workspace.setLayout({ sidebarWidth: clamp(clientX - left, SIDEBAR_RANGE) });
         }}
         onStep={(direction) => {
@@ -97,26 +102,50 @@ function ProjectWorkspace() {
           });
         }}
       />
-      <div className="workspace__slot" hidden={!showEditor}>
-        <EditorPane />
+      <div className="main">
+        <Toolbar />
+        {error !== null && (
+          <div className="error-banner" role="alert">
+            <span>{error}</span>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                workspace.dismissError();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        <main
+          ref={contentRef}
+          className={`workspace workspace--${layout.viewMode}`}
+          style={{ gridTemplateColumns: contentColumns }}
+        >
+          <div className="workspace__slot" hidden={!showEditor}>
+            <EditorPane />
+          </div>
+          {showEditor && showPreview ? (
+            <Splitter
+              label="Resize editor and preview"
+              onMove={moveEditorSplit}
+              onStep={(direction) => {
+                workspace.setLayout({
+                  editorFraction: clamp(layout.editorFraction + direction * 0.04, EDITOR_RANGE),
+                });
+              }}
+            />
+          ) : (
+            <div />
+          )}
+          <div className="workspace__slot" hidden={!showPreview}>
+            <PreviewPane />
+          </div>
+        </main>
+        <BottomPanel />
       </div>
-      {showEditor && showPreview ? (
-        <Splitter
-          label="Resize editor and preview"
-          onMove={moveEditorSplit}
-          onStep={(direction) => {
-            workspace.setLayout({
-              editorFraction: clamp(layout.editorFraction + direction * 0.04, EDITOR_RANGE),
-            });
-          }}
-        />
-      ) : (
-        <div />
-      )}
-      <div className="workspace__slot" hidden={!showPreview}>
-        <PreviewPane />
-      </div>
-    </main>
+    </div>
   );
 }
 
@@ -143,23 +172,28 @@ export function App() {
 
   return (
     <div className="app" data-platform={window.latexApp.platform}>
-      <Toolbar />
-      {error !== null && (
-        <div className="error-banner" role="alert">
-          <span>{error}</span>
-          <button
-            type="button"
-            className="button"
-            onClick={() => {
-              workspace.dismissError();
-            }}
-          >
-            Dismiss
-          </button>
-        </div>
+      {project === null ? (
+        <>
+          <div className="window-drag" />
+          {error !== null && (
+            <div className="error-banner" role="alert">
+              <span>{error}</span>
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  workspace.dismissError();
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          <Welcome />
+        </>
+      ) : (
+        <ProjectWorkspace />
       )}
-      {project === null ? <Welcome /> : <ProjectWorkspace />}
-      {project !== null && <BottomPanel />}
       {dialog === "new-project" && <NewProjectDialog />}
       {dialog === "settings" && <SettingsDialog />}
       <UpdateToast />
