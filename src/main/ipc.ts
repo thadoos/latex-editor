@@ -10,6 +10,13 @@ import { ProjectSession } from "./project/session";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
 import type { TexManager } from "./tex/tex-manager";
 
+function requireNumber(value: unknown, name: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new TypeError(`${name} must be a finite number`);
+  }
+  return value;
+}
+
 function requireString(value: unknown, name: string): string {
   if (typeof value !== "string") {
     throw new TypeError(`${name} must be a string`);
@@ -117,6 +124,22 @@ export function registerIpc({ isTrustedSender, texManager, settings }: IpcDepend
 
   handle(IpcChannel.readIndex, () => session?.readIndex() ?? null);
 
+  handle(IpcChannel.syncToPdf, (_event, path, line, column) =>
+    requireSession().syncToPdf(
+      requireString(path, "path"),
+      Math.max(1, Math.trunc(requireNumber(line, "line"))),
+      Math.max(0, Math.trunc(requireNumber(column, "column"))),
+    ),
+  );
+
+  handle(IpcChannel.syncToSource, (_event, page, x, y) =>
+    requireSession().syncToSource(
+      Math.max(1, Math.trunc(requireNumber(page, "page"))),
+      requireNumber(x, "x"),
+      requireNumber(y, "y"),
+    ),
+  );
+
   handle(IpcChannel.getTexStatus, () => texManager.status);
 
   handle(IpcChannel.chooseCustomTex, async (event) => {
@@ -132,7 +155,7 @@ export function registerIpc({ isTrustedSender, texManager, settings }: IpcDepend
   handle(IpcChannel.updateSettings, async (_event, patch) => {
     const sanitised = sanitiseSettingsPatch(patch);
     const updated = await settings.update(sanitised);
-    if ("texSource" in sanitised || "customTexPath" in sanitised) {
+    if ("texSource" in sanitised) {
       void texManager.resolve();
     }
     return updated;

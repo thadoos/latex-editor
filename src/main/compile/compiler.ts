@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import { BUILD_DIR_NAME } from "../project/ignore";
 import type { Problem } from "../../shared/api";
@@ -20,6 +20,7 @@ export interface CompileOutcome {
   readonly durationMs: number;
   readonly message: string | null;
   readonly pdf: Uint8Array | null;
+  readonly synctexPdfPath?: string;
   readonly log: string;
   readonly problems: readonly Problem[];
 }
@@ -105,6 +106,8 @@ async function ensureRealDirectory(path: string): Promise<void> {
   }
   await mkdir(path);
 }
+
+export const SYNCTEX_SNAPSHOT_DIR = ".synctex";
 
 export interface CompileOptions {
   readonly force: boolean;
@@ -245,6 +248,29 @@ export class Compiler {
     }
   }
 
+  async #snapshotSynctex(jobName: string, pdf: Buffer): Promise<string | null> {
+    const snapshotDir = join(this.buildDir, SYNCTEX_SNAPSHOT_DIR);
+    try {
+      await ensureRealDirectory(snapshotDir);
+      const synctex = await readOptional(join(this.buildDir, `${jobName}.synctex.gz`));
+      if (synctex === null) {
+        return null;
+      }
+      const pdfPath = join(snapshotDir, `${jobName}.pdf`);
+      const synctexPath = join(snapshotDir, `${jobName}.synctex.gz`);
+      for (const [path, bytes] of [
+        [synctexPath, synctex],
+        [pdfPath, pdf],
+      ] as const) {
+        await rm(path, { force: true });
+        await writeFile(path, bytes, { flag: "wx" });
+      }
+      return pdfPath;
+    } catch {
+      return null;
+    }
+  }
+
   async #outcome(
     rootFile: string,
     result: ProcessResult,
@@ -281,7 +307,9 @@ export class Compiler {
       };
     }
     this.#lastRunSucceeded = true;
+    const synctexPdfPath = await this.#snapshotSynctex(jobName, pdf);
     return {
+      ...(synctexPdfPath === null ? {} : { synctexPdfPath }),
       status: problems.length > 0 || hasWarnings(log) ? "warnings" : "success",
       rootFile,
       durationMs,

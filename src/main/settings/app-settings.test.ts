@@ -53,12 +53,25 @@ describe("parseAppSettings", () => {
 });
 
 describe("sanitiseSettingsPatch", () => {
-  it("returns only known keys with validated values", () => {
-    expect(sanitiseSettingsPatch({ theme: "light", texSource: "bogus", evil: true })).toEqual({
-      theme: "light",
-      texSource: "auto",
-    });
+  it("returns only renderer-editable keys with validated values", () => {
+    expect(sanitiseSettingsPatch({ theme: "light", updateChannel: "nightly", evil: true })).toEqual(
+      {
+        theme: "light",
+        updateChannel: "stable",
+      },
+    );
     expect(sanitiseSettingsPatch(null)).toEqual({});
+  });
+
+  it("never lets the renderer choose executable paths or recent projects", () => {
+    expect(
+      sanitiseSettingsPatch({
+        texSource: "custom",
+        customTexPath: "/tmp/evil",
+        recentProjects: ["/etc"],
+      }),
+    ).toEqual({});
+    expect(sanitiseSettingsPatch({ texSource: "managed" })).toEqual({ texSource: "managed" });
   });
 });
 

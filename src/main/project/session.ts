@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import type { CompileState, FileNode, ProjectIndexData, ProjectInfo } from "../../shared/api";
+import type {
+  CompileState,
+  FileNode,
+  ProjectIndexData,
+  ProjectInfo,
+  SyncTexBox,
+} from "../../shared/api";
 import { Compiler } from "../compile/compiler";
 import { CompileScheduler } from "../compile/scheduler";
+import { forwardSearch, inverseSearch, type SourceLocation } from "../compile/synctex";
 import { listInstalledPackages } from "../tex/installed-packages";
 import type { TexInstall } from "../tex/locate";
 import { findPackageForFile, installPackage } from "../tex/tlmgr";
@@ -42,6 +49,7 @@ export class ProjectSession {
   #knownFiles = new Map<string, KnownFile>();
   #watcher: ProjectWatcher | null = null;
   #lastGoodPdf: Uint8Array | null = null;
+  #synctexPdf: string | null = null;
   #forceNextCompile = false;
   #compileState: CompileState = {
     status: "idle",
@@ -138,6 +146,23 @@ export class ProjectSession {
     return this.#lastLog;
   }
 
+  async syncToPdf(path: string, line: number, column: number): Promise<SyncTexBox[]> {
+    const tex = this.tex();
+    if (tex === null || this.#synctexPdf === null) {
+      return [];
+    }
+    const source = await resolveRealProjectPath(this.root, path);
+    return forwardSearch(tex, this.#synctexPdf, source, line, column);
+  }
+
+  async syncToSource(page: number, x: number, y: number): Promise<SourceLocation | null> {
+    const tex = this.tex();
+    if (tex === null || this.#synctexPdf === null) {
+      return null;
+    }
+    return inverseSearch(tex, this.root, this.#synctexPdf, page, x, y);
+  }
+
   get lastGoodPdf(): Uint8Array | null {
     return this.#lastGoodPdf;
   }
@@ -174,6 +199,7 @@ export class ProjectSession {
       });
       if (outcome.pdf !== null) {
         this.#lastGoodPdf = outcome.pdf;
+        this.#synctexPdf = outcome.synctexPdfPath ?? null;
       }
       this.#lastLog = outcome.log;
       this.#publishCompileState({

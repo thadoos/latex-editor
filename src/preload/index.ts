@@ -7,6 +7,7 @@ import {
   type LatexAppApi,
   type ProjectIndexData,
   type ProjectInfo,
+  type SyncTexBox,
   type TexStatus,
   type Unsubscribe,
 } from "../shared/api";
@@ -49,6 +50,13 @@ const api: LatexAppApi = {
     subscribe(IpcChannel.fileChanged, (payload) => {
       listener(payload as string);
     }),
+  syncToPdf: (path, line, column) =>
+    ipcRenderer.invoke(IpcChannel.syncToPdf, path, line, column) as Promise<SyncTexBox[]>,
+  syncToSource: (page, x, y) =>
+    ipcRenderer.invoke(IpcChannel.syncToSource, page, x, y) as Promise<{
+      readonly file: string;
+      readonly line: number;
+    } | null>,
   getTexStatus: () => ipcRenderer.invoke(IpcChannel.getTexStatus) as Promise<TexStatus>,
   installManagedTex: () => {
     ipcRenderer.send(IpcChannel.installManagedTex);

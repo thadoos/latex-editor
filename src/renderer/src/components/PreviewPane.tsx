@@ -6,7 +6,7 @@ const EMPTY_VIEW: PreviewViewState = { pageNumber: 0, pagesCount: 0, scale: 1, f
 
 export function PreviewPane() {
   const workspace = useWorkspace();
-  const { compile, project } = useWorkspaceSnapshot();
+  const { compile, project, activePath } = useWorkspaceSnapshot();
   const hostRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<PdfPreview | null>(null);
   const loadedVersion = useRef(0);
@@ -18,14 +18,20 @@ export function PreviewPane() {
     if (host === null) {
       return;
     }
-    const preview = new PdfPreview(host, setView);
+    const preview = new PdfPreview(host, setView, (page, x, y) => {
+      void workspace.syncToSource(page, x, y);
+    });
     previewRef.current = preview;
+    const unsubscribe = workspace.onSyncToPdf((boxes) => {
+      preview.highlight(boxes);
+    });
     return () => {
+      unsubscribe();
       preview.destroy();
       previewRef.current = null;
       loadedVersion.current = 0;
     };
-  }, [project?.root]);
+  }, [project?.root, workspace]);
 
   useEffect(() => {
     const preview = previewRef.current;
@@ -94,6 +100,15 @@ export function PreviewPane() {
           ›
         </button>
         <div className="toolbar__spacer" />
+        <button
+          type="button"
+          className="text-button"
+          disabled={!hasPdf || activePath === null}
+          title="Show the cursor position in the PDF (⌥⌘J). Double-click the PDF to jump back."
+          onClick={() => void workspace.syncToPdf()}
+        >
+          Sync
+        </button>
         <button
           type="button"
           className="icon-button"

@@ -7,6 +7,7 @@ import {
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
+import type { SyncTexBox } from "../../../shared/api";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -25,6 +26,14 @@ interface Layer {
   loaded: LoadedDocument | null;
 }
 
+interface PageViewLike {
+  readonly div: HTMLDivElement;
+  readonly viewport: {
+    readonly viewBox: readonly [number, number, number, number];
+    convertToPdfPoint(x: number, y: number): [number, number];
+  };
+}
+
 interface LoadedDocument {
   readonly task: PDFDocumentLoadingTask;
   readonly proxy: PDFDocumentProxy;
@@ -33,6 +42,9 @@ interface LoadedDocument {
 const FIT_WIDTH = "page-width";
 const SWAP_TIMEOUT_MS = 1500;
 const RELATIVE_SCALE_VALUES = new Set([FIT_WIDTH, "page-fit", "auto"]);
+const HIGHLIGHT_MS = 1600;
+
+export type InverseSearchHandler = (page: number, x: number, y: number) => void;
 
 function createLayer(host: HTMLElement): Layer {
   const container = document.createElement("div");
@@ -73,9 +85,21 @@ export class PdfPreview {
   constructor(
     host: HTMLElement,
     private readonly onViewChange: (state: PreviewViewState) => void,
+    private readonly onInverseSearch: InverseSearchHandler,
   ) {
     this.#layers = [createLayer(host), createLayer(host)];
     for (const layer of this.#layers) {
+      layer.container.addEventListener("click", (event) => {
+        if ((event.metaKey || event.ctrlKey) && layer === this.#front) {
+          event.preventDefault();
+          this.#inverseSearch(layer, event);
+        }
+      });
+      layer.container.addEventListener("dblclick", (event) => {
+        if (layer === this.#front) {
+          this.#inverseSearch(layer, event);
+        }
+      });
       const report = () => {
         if (layer === this.#front) {
           this.#reportView();
@@ -169,6 +193,44 @@ export class PdfPreview {
     }
   }
 
+  highlight(boxes: readonly SyncTexBox[]): void {
+    const layer = this.#front;
+    const first = boxes[0];
+    if (first === undefined || layer.loaded === null) {
+      return;
+    }
+    const pageView = layer.viewer.getPageView(first.page - 1) as PageViewLike | undefined;
+    if (pageView === undefined) {
+      return;
+    }
+    const [x0, y0, x1, y1] = pageView.viewport.viewBox;
+    const pageWidth = x1 - x0;
+    const pageHeight = y1 - y0;
+    layer.viewer.scrollPageIntoView({
+      pageNumber: first.page,
+      destArray: [null, { name: "XYZ" }, x0, y1 - first.y, null],
+    });
+    layer.container.scrollTop = Math.max(
+      0,
+      layer.container.scrollTop - layer.container.clientHeight / 3,
+    );
+
+    requestAnimationFrame(() => {
+      for (const box of boxes) {
+        const marker = document.createElement("div");
+        marker.className = "synctex-highlight";
+        marker.style.left = `${String((box.x / pageWidth) * 100)}%`;
+        marker.style.top = `${String((box.y / pageHeight) * 100)}%`;
+        marker.style.width = `${String((box.width / pageWidth) * 100)}%`;
+        marker.style.height = `${String((Math.max(box.height, 8) / pageHeight) * 100)}%`;
+        pageView.div.append(marker);
+        setTimeout(() => {
+          marker.remove();
+        }, HIGHLIGHT_MS);
+      }
+    });
+  }
+
   destroy(): void {
     this.#loadToken++;
     this.#resizeObserver.disconnect();
@@ -192,6 +254,26 @@ export class PdfPreview {
     for (const layer of this.#layers) {
       layer.container.classList.toggle("pdf-layer--front", layer === this.#front);
     }
+  }
+
+  #inverseSearch(layer: Layer, event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    const pageElement = target?.closest<HTMLElement>(".page") ?? null;
+    const pageNumber = Number(pageElement?.dataset.pageNumber);
+    if (pageElement === null || !Number.isInteger(pageNumber)) {
+      return;
+    }
+    const pageView = layer.viewer.getPageView(pageNumber - 1) as PageViewLike | undefined;
+    if (pageView === undefined) {
+      return;
+    }
+    const rect = pageElement.getBoundingClientRect();
+    const [pdfX, pdfY] = pageView.viewport.convertToPdfPoint(
+      event.clientX - rect.left - pageElement.clientLeft,
+      event.clientY - rect.top - pageElement.clientTop,
+    );
+    const [x0, , , y1] = pageView.viewport.viewBox;
+    this.onInverseSearch(pageNumber, pdfX - x0, y1 - pdfY);
   }
 
   #reportView(): void {

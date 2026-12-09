@@ -79,15 +79,32 @@ export function parseAppSettings(json: string): AppSettings {
   };
 }
 
-export function sanitiseSettingsPatch(patch: unknown): Partial<AppSettings> {
+export type RendererSettingsPatch = Partial<
+  Pick<AppSettings, "texSource" | "theme" | "updateChannel" | "projectLayouts">
+>;
+
+const RENDERER_TEX_SOURCES = new Set(["auto", "managed"]);
+
+export function sanitiseSettingsPatch(patch: unknown): RendererSettingsPatch {
   if (typeof patch !== "object" || patch === null) {
     return {};
   }
-  const merged = parseAppSettings(JSON.stringify({ ...DEFAULT_APP_SETTINGS, ...patch }));
-  const keys = Object.keys(patch).filter(
-    (key) => key in DEFAULT_APP_SETTINGS,
-  ) as (keyof AppSettings)[];
-  return Object.fromEntries(keys.map((key) => [key, merged[key]]));
+  const record = patch as Record<string, unknown>;
+  const merged = parseAppSettings(JSON.stringify({ ...DEFAULT_APP_SETTINGS, ...record }));
+  const result: { -readonly [K in keyof RendererSettingsPatch]: RendererSettingsPatch[K] } = {};
+  if (typeof record.texSource === "string" && RENDERER_TEX_SOURCES.has(record.texSource)) {
+    result.texSource = merged.texSource;
+  }
+  if ("theme" in record) {
+    result.theme = merged.theme;
+  }
+  if ("updateChannel" in record) {
+    result.updateChannel = merged.updateChannel;
+  }
+  if ("projectLayouts" in record) {
+    result.projectLayouts = merged.projectLayouts;
+  }
+  return result;
 }
 
 export class AppSettingsStore {

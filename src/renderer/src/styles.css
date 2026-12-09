@@ -630,3 +630,23 @@ button {
     transform: translateX(340%);
   }
 }
+
+.synctex-highlight {
+  position: absolute;
+  z-index: 5;
+  border-radius: 2px;
+  background: rgb(255 214 10 / 35%);
+  box-shadow: 0 0 0 1px rgb(255 214 10 / 70%);
+  pointer-events: none;
+  animation: synctex-fade 1.6s ease-out forwards;
+}
+
+@keyframes synctex-fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

@@ -7,6 +7,7 @@ import type {
   LatexAppApi,
   ProjectIndexData,
   ProjectInfo,
+  SyncTexBox,
   TexStatus,
 } from "../../../shared/api";
 import { DebouncedSaver } from "../editor/autosave";
@@ -70,6 +71,7 @@ export class Workspace {
     tex: null,
   };
   #indexTimer: ReturnType<typeof setTimeout> | null = null;
+  readonly #syncListeners = new Set<(boxes: readonly SyncTexBox[]) => void>();
   readonly #listeners = new Set<() => void>();
   readonly #states = new Map<string, EditorState>();
   readonly #savedText = new Map<string, string>();
@@ -198,6 +200,36 @@ export class Workspace {
     view.focus();
   }
 
+  onSyncToPdf(listener: (boxes: readonly SyncTexBox[]) => void): () => void {
+    this.#syncListeners.add(listener);
+    return () => {
+      this.#syncListeners.delete(listener);
+    };
+  }
+
+  async syncToPdf(): Promise<void> {
+    const view = this.#view;
+    const path = this.#snapshot.activePath;
+    if (view === null || path === null) {
+      return;
+    }
+    const head = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(head);
+    const boxes = await this.api.syncToPdf(path, line.number, head - line.from).catch(() => []);
+    if (boxes.length > 0) {
+      this.#syncListeners.forEach((listener) => {
+        listener(boxes);
+      });
+    }
+  }
+
+  async syncToSource(page: number, x: number, y: number): Promise<void> {
+    const location = await this.api.syncToSource(page, x, y).catch(() => null);
+    if (location !== null) {
+      await this.revealLine(location.file, location.line);
+    }
+  }
+
   insertText(text: string): void {
     const view = this.#view;
     if (view === null || this.#snapshot.activePath === null) {
@@ -235,15 +267,17 @@ export class Workspace {
   }
 
   #createState(path: string, text: string): EditorState {
-    return createLatexState(
-      text,
-      (state) => {
+    return createLatexState(text, {
+      onDocChanged: (state) => {
         this.#states.set(path, state);
         this.#setDirty(path, state.doc.toString() !== this.#savedText.get(path));
         this.#saver.schedule(path);
       },
-      () => this.#snapshot.index,
-    );
+      getIndex: () => this.#snapshot.index,
+      syncToPdf: () => {
+        void this.syncToPdf();
+      },
+    });
   }
 
   async #save(path: string): Promise<void> {

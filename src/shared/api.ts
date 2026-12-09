@@ -89,6 +89,14 @@ export interface TexStatus {
   readonly managedInstallSupported: boolean;
 }
 
+export interface SyncTexBox {
+  readonly page: number;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export type CompileStatus = "idle" | "compiling" | "success" | "warnings" | "failed";
 
 export interface CompileState {
@@ -115,12 +123,20 @@ export interface LatexAppApi {
   onCompileState(listener: (state: CompileState) => void): Unsubscribe;
   onTreeChanged(listener: (tree: readonly FileNode[]) => void): Unsubscribe;
   onFileChanged(listener: (path: string) => void): Unsubscribe;
+  syncToPdf(path: string, line: number, column: number): Promise<SyncTexBox[]>;
+  syncToSource(
+    page: number,
+    x: number,
+    y: number,
+  ): Promise<{ readonly file: string; readonly line: number } | null>;
   getTexStatus(): Promise<TexStatus>;
   installManagedTex(): void;
   chooseCustomTex(): Promise<void>;
   onTexStatus(listener: (status: TexStatus) => void): Unsubscribe;
   getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  updateSettings(
+    patch: Partial<Pick<AppSettings, "texSource" | "theme" | "updateChannel" | "projectLayouts">>,
+  ): Promise<AppSettings>;
 }
 
 export const IpcChannel = {
@@ -136,6 +152,8 @@ export const IpcChannel = {
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",
   texStatus: "tex:status",
+  syncToPdf: "synctex:to-pdf",
+  syncToSource: "synctex:to-source",
   getTexStatus: "tex:get-status",
   installManagedTex: "tex:install-managed",
   chooseCustomTex: "tex:choose-custom",

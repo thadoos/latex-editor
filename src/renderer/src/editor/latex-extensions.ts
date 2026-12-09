@@ -64,10 +64,13 @@ const darkTheme = EditorView.theme(
   { dark: true },
 );
 
-export function latexExtensions(
-  onDocChanged: (state: EditorState) => void,
-  getIndex: IndexGetter,
-): Extension[] {
+export interface EditorHooks {
+  readonly onDocChanged: (state: EditorState) => void;
+  readonly getIndex: IndexGetter;
+  readonly syncToPdf: () => void;
+}
+
+export function latexExtensions({ onDocChanged, getIndex, syncToPdf }: EditorHooks): Extension[] {
   return [
     lineNumbers(),
     lintGutter(),
@@ -85,6 +88,14 @@ export function latexExtensions(
     darkTheme,
     autocompletion({ override: [latexCompletionSource(getIndex)], activateOnTyping: true }),
     keymap.of([
+      {
+        key: "Mod-Alt-j",
+        preventDefault: true,
+        run: () => {
+          syncToPdf();
+          return true;
+        },
+      },
       ...completionKeymap,
       ...defaultKeymap,
       ...historyKeymap,
@@ -102,10 +113,6 @@ export function latexExtensions(
   ];
 }
 
-export function createLatexState(
-  text: string,
-  onDocChanged: (state: EditorState) => void,
-  getIndex: IndexGetter,
-) {
-  return EditorState.create({ doc: text, extensions: latexExtensions(onDocChanged, getIndex) });
+export function createLatexState(text: string, hooks: EditorHooks) {
+  return EditorState.create({ doc: text, extensions: latexExtensions(hooks) });
 }
