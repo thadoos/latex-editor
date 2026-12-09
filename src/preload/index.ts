@@ -3,6 +3,7 @@ import {
   IpcChannel,
   type AppSettings,
   type CompileState,
+  type MenuCommand,
   type FileNode,
   type LatexAppApi,
   type ProjectIndexData,
@@ -58,6 +59,21 @@ const api: LatexAppApi = {
       readonly file: string;
       readonly line: number;
     } | null>,
+  createProject: (templateId) =>
+    ipcRenderer.invoke(IpcChannel.createProject, templateId) as Promise<ProjectInfo | null>,
+  savePdfAs: () => ipcRenderer.invoke(IpcChannel.savePdfAs) as Promise<void>,
+  cleanBuild: () => ipcRenderer.invoke(IpcChannel.cleanBuild) as Promise<void>,
+  revealProject: () => {
+    ipcRenderer.send(IpcChannel.revealProject);
+  },
+  onMenuCommand: (listener) =>
+    subscribe(IpcChannel.menuCommand, (payload) => {
+      listener(payload as MenuCommand);
+    }),
+  onProjectOpened: (listener) =>
+    subscribe(IpcChannel.projectOpened, (payload) => {
+      listener(payload as ProjectInfo);
+    }),
   getUpdateStatus: () => ipcRenderer.invoke(IpcChannel.getUpdateStatus) as Promise<UpdateStatus>,
   checkForUpdates: () => {
     ipcRenderer.send(IpcChannel.checkForUpdates);

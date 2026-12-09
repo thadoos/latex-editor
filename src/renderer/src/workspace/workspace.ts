@@ -6,9 +6,12 @@ import type {
   FileNode,
   LatexAppApi,
   ProjectIndexData,
+  AppSettings,
   ProjectInfo,
+  ProjectLayout,
   SyncTexBox,
   TexStatus,
+  UpdateStatus,
 } from "../../../shared/api";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
@@ -46,6 +49,26 @@ export interface WorkspaceSnapshot {
   readonly error: string | null;
   readonly index: ProjectIndexData | null;
   readonly tex: TexStatus | null;
+  readonly settings: AppSettings | null;
+  readonly update: UpdateStatus | null;
+  readonly layout: ProjectLayout;
+  readonly dialog: WorkspaceDialog;
+}
+
+export type WorkspaceDialog = "settings" | "new-project" | null;
+
+export const DEFAULT_LAYOUT: ProjectLayout = {
+  sidebarWidth: 232,
+  editorFraction: 0.5,
+  viewMode: "split",
+  openPaths: [],
+  activePath: null,
+};
+
+function findFile(nodes: readonly FileNode[], path: string): boolean {
+  return nodes.some(
+    (node) => node.path === path || (node.children !== undefined && findFile(node.children, path)),
+  );
 }
 
 const INITIAL_COMPILE_STATE: CompileState = {
@@ -69,7 +92,12 @@ export class Workspace {
     error: null,
     index: null,
     tex: null,
+    settings: null,
+    update: null,
+    layout: DEFAULT_LAYOUT,
+    dialog: null,
   };
+  #layoutTimer: ReturnType<typeof setTimeout> | null = null;
   #indexTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #syncListeners = new Set<(boxes: readonly SyncTexBox[]) => void>();
   readonly #listeners = new Set<() => void>();
@@ -98,6 +126,18 @@ export class Workspace {
     api.onTexStatus((tex) => {
       this.#setTexStatus(tex);
     });
+    api.onUpdateStatus((update) => {
+      this.#update({ update });
+    });
+    api.onProjectOpened((project) => {
+      void this.#adopt(project);
+    });
+    void api.getSettings().then((settings) => {
+      this.#update({ settings });
+    });
+    void api.getUpdateStatus().then((update) => {
+      this.#update({ update });
+    });
     void api.getTexStatus().then((tex) => {
       if (this.#snapshot.tex === null) {
         this.#setTexStatus(tex);
@@ -117,13 +157,70 @@ export class Workspace {
     this.#syncView();
   }
 
-  async openProject(): Promise<void> {
+  async openProject(root?: string): Promise<void> {
     await this.#saver.flushAll();
-    const result = await this.#guard(() => this.api.openProject());
+    const result = await this.#guard(() => this.api.openProject(root));
+    if (root !== undefined) {
+      void this.refreshSettings();
+    }
     const project = result?.value ?? null;
-    if (project === null) {
+    if (project !== null) {
+      await this.#adopt(project);
+    }
+  }
+
+  async createProject(templateId: string): Promise<void> {
+    await this.#saver.flushAll();
+    const result = await this.#guard(() => this.api.createProject(templateId));
+    const project = result?.value ?? null;
+    if (project !== null) {
+      this.#update({ dialog: null });
+      await this.#adopt(project);
+    }
+  }
+
+  async refreshSettings(): Promise<void> {
+    const settings = await this.api.getSettings();
+    this.#update({ settings });
+  }
+
+  async updateSettings(patch: Parameters<LatexAppApi["updateSettings"]>[0]): Promise<void> {
+    const result = await this.#guard(() => this.api.updateSettings(patch));
+    if (result !== null) {
+      this.#update({ settings: result.value });
+    }
+  }
+
+  setDialog(dialog: WorkspaceDialog): void {
+    this.#update({ dialog });
+  }
+
+  setLayout(patch: Partial<ProjectLayout>): void {
+    this.#update({ layout: { ...this.#snapshot.layout, ...patch } });
+    this.#scheduleLayoutSave();
+  }
+
+  async savePdfAs(): Promise<void> {
+    await this.#guard(() => this.api.savePdfAs());
+  }
+
+  async cleanBuild(): Promise<void> {
+    if (this.#snapshot.project === null) {
       return;
     }
+    await this.#guard(() => this.api.cleanBuild());
+    this.compileNow();
+  }
+
+  revealProject(): void {
+    if (this.#snapshot.project !== null) {
+      this.api.revealProject();
+    }
+  }
+
+  async #adopt(project: ProjectInfo): Promise<void> {
+    await this.#saver.flushAll();
+    const saved = this.#snapshot.settings?.projectLayouts[project.root];
     this.#states.clear();
     this.#savedText.clear();
     this.#update({
@@ -136,11 +233,56 @@ export class Workspace {
       autoCompile: project.autoCompile,
       error: null,
       index: null,
+      dialog: null,
+      layout: { ...DEFAULT_LAYOUT, ...saved, openPaths: [], activePath: null },
     });
     this.#scheduleIndexRefresh();
     this.api.setActiveFile(null);
     this.#syncView();
     this.api.requestCompile();
+    void this.refreshSettings();
+
+    const toOpen = (saved?.openPaths ?? []).filter((path) => findFile(project.tree, path));
+    if (toOpen.length === 0 && findFile(project.tree, "main.tex")) {
+      toOpen.push("main.tex");
+    }
+    for (const path of toOpen) {
+      await this.openFile(path);
+    }
+    const active = saved?.activePath ?? null;
+    if (active !== null && toOpen.includes(active)) {
+      await this.openFile(active);
+    }
+  }
+
+  #scheduleLayoutSave(): void {
+    const root = this.#snapshot.project?.root;
+    if (root === undefined) {
+      return;
+    }
+    if (this.#layoutTimer !== null) {
+      clearTimeout(this.#layoutTimer);
+    }
+    this.#layoutTimer = setTimeout(() => {
+      this.#layoutTimer = null;
+      const settings = this.#snapshot.settings;
+      if (settings === null || this.#snapshot.project?.root !== root) {
+        return;
+      }
+      const layout: ProjectLayout = {
+        ...this.#snapshot.layout,
+        openPaths: this.#snapshot.openPaths,
+        activePath: this.#snapshot.activePath,
+      };
+      void this.api
+        .updateSettings({ projectLayouts: { ...settings.projectLayouts, [root]: layout } })
+        .then(
+          (updated) => {
+            this.#update({ settings: updated });
+          },
+          () => undefined,
+        );
+    }, 500);
   }
 
   async openFile(path: string): Promise<void> {
@@ -405,7 +547,13 @@ export class Workspace {
   }
 
   #update(patch: Partial<WorkspaceSnapshot>): void {
+    const tabsChanged =
+      (patch.openPaths !== undefined && patch.openPaths !== this.#snapshot.openPaths) ||
+      (patch.activePath !== undefined && patch.activePath !== this.#snapshot.activePath);
     this.#snapshot = { ...this.#snapshot, ...patch };
+    if (tabsChanged && patch.project === undefined) {
+      this.#scheduleLayoutSave();
+    }
     for (const listener of this.#listeners) {
       listener();
     }

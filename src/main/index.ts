@@ -1,10 +1,11 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, BrowserWindow, session, type WebContents } from "electron";
+import { app, BrowserWindow, nativeTheme, session, type WebContents } from "electron";
 import { APP_ORIGIN } from "./app-path";
 import { handleAppProtocol, registerAppScheme } from "./app-protocol";
 import { buildContentSecurityPolicy } from "./csp";
 import { registerIpc, type IpcHandle } from "./ipc";
+import { installApplicationMenu } from "./menu";
 import { hasSameOrigin } from "./navigation";
 import { AppSettingsStore } from "./settings/app-settings";
 import { TexManager } from "./tex/tex-manager";
@@ -30,12 +31,27 @@ function isTrustedSender(contents: WebContents): boolean {
   return hasSameOrigin(contents.getURL(), rendererUrl);
 }
 
+function windowChrome(): Electron.BrowserWindowConstructorOptions {
+  if (process.platform === "darwin") {
+    return {
+      titleBarStyle: "hiddenInset",
+      trafficLightPosition: { x: 16, y: 13 },
+      vibrancy: "sidebar",
+      visualEffectState: "followWindow",
+      backgroundColor: "#00000000",
+    };
+  }
+  return { backgroundColor: nativeTheme.shouldUseDarkColors ? "#1d1d20" : "#f6f6f4" };
+}
+
 function createMainWindow(): void {
   const window = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    width: 1360,
+    height: 860,
+    minWidth: 720,
+    minHeight: 480,
     show: false,
-    backgroundColor: "#161618",
+    ...windowChrome(),
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
       contextIsolation: true,
@@ -89,7 +105,26 @@ void app.whenReady().then(async () => {
       ipc?.broadcast(IpcChannel.updateStatus, status);
     },
   });
-  ipc = registerIpc({ isTrustedSender, texManager, settings, updater: () => updater });
+  const applySettings = () => {
+    nativeTheme.themeSource = settings.current.theme;
+    installApplicationMenu({
+      recentProjects: settings.current.recentProjects,
+      send: (command) => {
+        BrowserWindow.getFocusedWindow()?.webContents.send(IpcChannel.menuCommand, command);
+      },
+      openRecent: (root) => {
+        ipc?.openRecent(root);
+      },
+    });
+  };
+  ipc = registerIpc({
+    isTrustedSender,
+    texManager,
+    settings,
+    updater: () => updater,
+    onSettingsChanged: applySettings,
+  });
+  applySettings();
   updater.start();
   void texManager.resolve();
   if (devServerUrl === undefined) {

@@ -1,12 +1,16 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   BrowserWindow,
   dialog,
   ipcMain,
+  shell,
   type IpcMainInvokeEvent,
   type WebContents,
 } from "electron";
 import { IpcChannel, type ProjectInfo } from "../shared/api";
 import { ProjectSession } from "./project/session";
+import { writeTemplate } from "./project/templates";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
 import type { TexManager } from "./tex/tex-manager";
 import type { Updater } from "./updater";
@@ -30,10 +34,12 @@ export interface IpcDependencies {
   readonly texManager: TexManager;
   readonly settings: AppSettingsStore;
   readonly updater: () => Updater;
+  readonly onSettingsChanged: () => void;
 }
 
 export interface IpcHandle {
   readonly broadcast: (channel: string, payload: unknown) => void;
+  readonly openRecent: (root: string) => void;
 }
 
 export function registerIpc({
@@ -41,6 +47,7 @@ export function registerIpc({
   texManager,
   settings,
   updater,
+  onSettingsChanged,
 }: IpcDependencies): IpcHandle {
   let session: ProjectSession | null = null;
 
@@ -93,7 +100,18 @@ export function registerIpc({
       },
     });
     await settings.addRecentProject(root);
+    onSettingsChanged();
     return session.info();
+  };
+
+  const openRecent = async (root: string): Promise<ProjectInfo> => {
+    try {
+      return await openSession(root);
+    } catch (error) {
+      await settings.removeRecentProject(root);
+      onSettingsChanged();
+      throw error;
+    }
   };
 
   const chooseDirectory = async (sender: WebContents, title: string): Promise<string | null> => {
@@ -111,10 +129,49 @@ export function registerIpc({
       if (!settings.current.recentProjects.includes(requestedRoot)) {
         throw new Error("Only recent projects can be reopened directly");
       }
-      return openSession(requestedRoot);
+      return openRecent(requestedRoot);
     }
     const root = await chooseDirectory(event.sender, "Open Project Folder");
     return root === null ? null : openSession(root);
+  });
+
+  handle(IpcChannel.createProject, async (event, templateId) => {
+    const id = requireString(templateId, "templateId");
+    const root = await chooseDirectory(event.sender, "Choose an Empty Folder for the New Project");
+    if (root === null) {
+      return null;
+    }
+    await writeTemplate(root, id);
+    return openSession(root);
+  });
+
+  handle(IpcChannel.savePdfAs, async (event) => {
+    const current = requireSession();
+    const pdf = current.lastGoodPdf;
+    if (pdf === null) {
+      throw new Error("There is no compiled PDF to save yet.");
+    }
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options = {
+      title: "Save PDF",
+      defaultPath: join(current.root, current.pdfFileName),
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    };
+    const result =
+      window === null
+        ? await dialog.showSaveDialog(options)
+        : await dialog.showSaveDialog(window, options);
+    if (!result.canceled && result.filePath !== "") {
+      await writeFile(result.filePath, pdf);
+    }
+  });
+
+  handle(IpcChannel.cleanBuild, () => requireSession().cleanBuild());
+
+  on(IpcChannel.revealProject, () => {
+    if (session !== null) {
+      void shell.openPath(session.root);
+    }
   });
 
   handle(IpcChannel.readFile, (_event, path) =>
@@ -172,6 +229,7 @@ export function registerIpc({
   handle(IpcChannel.updateSettings, async (_event, patch) => {
     const sanitised = sanitiseSettingsPatch(patch);
     const updated = await settings.update(sanitised);
+    onSettingsChanged();
     if ("texSource" in sanitised) {
       void texManager.resolve();
     }
@@ -193,5 +251,21 @@ export function registerIpc({
     session?.requestCompile(force === true);
   });
 
-  return { broadcast };
+  return {
+    broadcast,
+    openRecent: (root) => {
+      void openRecent(root).then(
+        (project) => {
+          broadcast(IpcChannel.projectOpened, project);
+        },
+        (error: unknown) => {
+          void dialog.showMessageBox({
+            type: "warning",
+            message: "The project could not be opened.",
+            detail: error instanceof Error ? error.message : String(error),
+          });
+        },
+      );
+    },
+  };
 }

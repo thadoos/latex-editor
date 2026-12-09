@@ -76,6 +76,17 @@ async function compilerFor(
 }
 
 describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
+  it("runs BibTeX on a clean project without tripping its line length limit", async () => {
+    const { compiler } = await compilerFor({
+      "main.tex":
+        "\\documentclass{article}\n\\begin{document}\nSee \\cite{knuth}.\n\\bibliographystyle{plain}\n\\bibliography{refs}\n\\end{document}\n",
+      "refs.bib": "@book{knuth, author = {Knuth}, title = {The TeXbook}, year = {1984}}\n",
+    });
+    const outcome = await compiler.compile();
+    expect(outcome.status).toBe("success");
+    expect(outcome.log).not.toMatch(/Citation .* undefined/);
+  }, 90_000);
+
   it("compiles an \\include from a subfolder into the hidden build folder", async () => {
     const { root, compiler } = await compilerFor({
       "main.tex":

@@ -26,43 +26,72 @@ import { latexCompletionSource, type IndexGetter } from "./completions";
 export const externalReload = Annotation.define<boolean>();
 
 const latexHighlight = HighlightStyle.define([
-  { tag: tags.tagName, color: "#8ab4f8" },
-  { tag: tags.keyword, color: "#c58af9" },
-  { tag: tags.bracket, color: "#9aa0a6" },
-  { tag: tags.atom, color: "#f28b82" },
-  { tag: tags.number, color: "#fdd663" },
-  { tag: tags.string, color: "#81c995" },
-  { tag: tags.comment, color: "#6b6b73", fontStyle: "italic" },
-  { tag: tags.variableName, color: "#fcad70" },
+  { tag: tags.tagName, color: "var(--syn-command)" },
+  { tag: tags.keyword, color: "var(--syn-keyword)" },
+  { tag: tags.bracket, color: "var(--syn-bracket)" },
+  { tag: tags.atom, color: "var(--syn-atom)" },
+  { tag: tags.number, color: "var(--syn-number)" },
+  { tag: tags.string, color: "var(--syn-string)" },
+  { tag: tags.comment, color: "var(--syn-comment)", fontStyle: "italic" },
+  { tag: tags.variableName, color: "var(--syn-variable)" },
 ]);
 
-const darkTheme = EditorView.theme(
-  {
-    "&": { height: "100%", backgroundColor: "#161618", color: "#e6e6e8" },
-    ".cm-scroller": {
-      fontFamily: '"SF Mono", Menlo, Consolas, monospace',
-      fontSize: "13px",
-      lineHeight: "1.6",
-    },
-    ".cm-content": { caretColor: "#e6e6e8" },
-    ".cm-gutters": { backgroundColor: "#161618", color: "#55555c", border: "none" },
-    ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "#1d1d20" },
-    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
-      backgroundColor: "#2f3a4f !important",
-    },
-    ".cm-matchingBracket": { backgroundColor: "#2f3a4f", outline: "none" },
-    ".cm-tooltip": { backgroundColor: "#1f1f23", border: "1px solid #2a2a2e", color: "#e6e6e8" },
-    ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
-      backgroundColor: "#2f3a4f",
-      color: "#e6e6e8",
-    },
-    ".cm-completionDetail": { color: "#8b8b93", fontStyle: "normal", marginLeft: "8px" },
-    ".cm-completionInfo": { maxWidth: "360px" },
-    ".cm-diagnostic-error": { borderLeft: "3px solid #f28b82" },
-    ".cm-diagnostic-warning": { borderLeft: "3px solid #fdd663" },
+const editorTheme = EditorView.theme({
+  "&": { height: "100%", backgroundColor: "var(--canvas)", color: "var(--text)" },
+  ".cm-scroller": {
+    fontFamily: '"SF Mono", Menlo, Consolas, monospace',
+    fontSize: "13px",
+    lineHeight: "1.6",
   },
-  { dark: true },
-);
+  ".cm-content": { caretColor: "var(--accent)" },
+  ".cm-gutters": { backgroundColor: "var(--canvas)", color: "var(--faint)", border: "none" },
+  ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "var(--active-line)" },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
+    backgroundColor: "var(--selection) !important",
+  },
+  ".cm-matchingBracket": { backgroundColor: "var(--selection)", outline: "none" },
+  ".cm-tooltip": {
+    backgroundColor: "var(--popover)",
+    border: "1px solid var(--hairline)",
+    borderRadius: "8px",
+    color: "var(--text)",
+    boxShadow: "var(--shadow-popover)",
+    overflow: "hidden",
+  },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    backgroundColor: "var(--selected)",
+    color: "var(--text)",
+  },
+  ".cm-completionDetail": { color: "var(--muted)", fontStyle: "normal", marginLeft: "8px" },
+  ".cm-completionInfo": { maxWidth: "360px" },
+  ".cm-diagnostic-error": { borderLeft: "3px solid var(--danger)" },
+  ".cm-diagnostic-warning": { borderLeft: "3px solid var(--warning)" },
+  ".cm-panels": { backgroundColor: "var(--chrome)", color: "var(--text)" },
+  ".cm-panels-bottom": { borderTop: "1px solid var(--hairline)" },
+  ".cm-textfield": {
+    backgroundColor: "var(--canvas)",
+    border: "1px solid var(--hairline)",
+    borderRadius: "5px",
+    color: "var(--text)",
+  },
+  ".cm-button": {
+    backgroundImage: "none",
+    backgroundColor: "var(--control)",
+    border: "1px solid var(--hairline)",
+    borderRadius: "5px",
+    color: "var(--text)",
+  },
+  ".cm-searchMatch": { backgroundColor: "var(--search-match)" },
+  ".cm-searchMatch-selected": { backgroundColor: "var(--selection)" },
+  ".cm-lintRange-error": {
+    backgroundImage: "none",
+    textDecoration: "underline wavy var(--danger)",
+  },
+  ".cm-lintRange-warning": {
+    backgroundImage: "none",
+    textDecoration: "underline wavy var(--warning)",
+  },
+});
 
 export interface EditorHooks {
   readonly onDocChanged: (state: EditorState) => void;
@@ -85,7 +114,7 @@ export function latexExtensions({ onDocChanged, getIndex, syncToPdf }: EditorHoo
     EditorView.lineWrapping,
     StreamLanguage.define(stex),
     syntaxHighlighting(latexHighlight),
-    darkTheme,
+    editorTheme,
     autocompletion({ override: [latexCompletionSource(getIndex)], activateOnTyping: true }),
     keymap.of([
       {

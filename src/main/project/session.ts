@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { basename } from "node:path";
+import { rm } from "node:fs/promises";
+import { basename, join } from "node:path";
 import type {
   CompileState,
   FileNode,
@@ -13,7 +14,7 @@ import { forwardSearch, inverseSearch, type SourceLocation } from "../compile/sy
 import { listInstalledPackages } from "../tex/installed-packages";
 import type { TexInstall } from "../tex/locate";
 import { findPackageForFile, installPackage } from "../tex/tlmgr";
-import { SETTINGS_FILE_NAME } from "./ignore";
+import { BUILD_DIR_NAME, SETTINGS_FILE_NAME } from "./ignore";
 import { resolveRealProjectPath } from "./paths";
 import { buildProjectIndex } from "./project-index";
 import { DEFAULT_SETTINGS, readProjectSettings, type ProjectSettings } from "./settings";
@@ -161,6 +162,16 @@ export class ProjectSession {
       return null;
     }
     return inverseSearch(tex, this.root, this.#synctexPdf, page, x, y);
+  }
+
+  get pdfFileName(): string {
+    const root = this.#compileState.rootFile;
+    return `${root === null ? this.info().name : basename(root).replace(/\.[^.]+$/, "")}.pdf`;
+  }
+
+  async cleanBuild(): Promise<void> {
+    await rm(join(this.root, BUILD_DIR_NAME), { recursive: true, force: true });
+    this.#synctexPdf = null;
   }
 
   get lastGoodPdf(): Uint8Array | null {

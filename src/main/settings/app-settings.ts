@@ -146,6 +146,12 @@ export class AppSettingsStore {
     return this.update({ recentProjects });
   }
 
+  removeRecentProject(root: string): Promise<AppSettings> {
+    return this.update({
+      recentProjects: this.#settings.recentProjects.filter((path) => path !== root),
+    });
+  }
+
   saveLayout(root: string, layout: ProjectLayout): Promise<AppSettings> {
     return this.update({ projectLayouts: { ...this.#settings.projectLayouts, [root]: layout } });
   }

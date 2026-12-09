@@ -89,6 +89,19 @@ export interface TexStatus {
   readonly managedInstallSupported: boolean;
 }
 
+export type MenuCommand =
+  | "new-project"
+  | "open-project"
+  | "compile"
+  | "save-pdf"
+  | "clean-build"
+  | "reveal-project"
+  | "settings"
+  | "view-source"
+  | "view-split"
+  | "view-preview"
+  | "sync-to-pdf";
+
 export interface UpdateStatus {
   readonly state:
     "unsupported" | "idle" | "checking" | "current" | "downloading" | "ready" | "error";
@@ -136,6 +149,12 @@ export interface LatexAppApi {
     x: number,
     y: number,
   ): Promise<{ readonly file: string; readonly line: number } | null>;
+  createProject(templateId: string): Promise<ProjectInfo | null>;
+  savePdfAs(): Promise<void>;
+  cleanBuild(): Promise<void>;
+  revealProject(): void;
+  onMenuCommand(listener: (command: MenuCommand) => void): Unsubscribe;
+  onProjectOpened(listener: (project: ProjectInfo) => void): Unsubscribe;
   getUpdateStatus(): Promise<UpdateStatus>;
   checkForUpdates(): void;
   installUpdate(): void;
@@ -163,6 +182,12 @@ export const IpcChannel = {
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",
   texStatus: "tex:status",
+  createProject: "project:create",
+  savePdfAs: "project:save-pdf",
+  cleanBuild: "project:clean-build",
+  revealProject: "project:reveal",
+  menuCommand: "menu:command",
+  projectOpened: "project:opened",
   updateStatus: "update:status",
   getUpdateStatus: "update:get-status",
   checkForUpdates: "update:check",

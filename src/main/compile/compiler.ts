@@ -39,7 +39,7 @@ export interface CompilerSources {
 
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
 export const TEX_ENVIRONMENT: Readonly<Record<string, string>> = {
-  max_print_line: "100000",
+  max_print_line: "10000",
   error_line: "254",
   half_error_line: "238",
   openout_any: "p",
@@ -238,7 +238,20 @@ export class Compiler {
   }
 
   async #prepareBuildDir(): Promise<void> {
+    const existed = await lstat(this.buildDir).then(
+      () => true,
+      () => false,
+    );
     await ensureRealDirectory(this.buildDir);
+    if (!existed && process.platform === "win32") {
+      await runProcess({
+        command: "attrib",
+        args: ["+h", this.buildDir],
+        cwd: this.sources.root,
+        extraPath: "",
+        timeoutMs: 10_000,
+      }).catch(() => undefined);
+    }
     for (const dir of [...this.sources.directories()].sort()) {
       let current = this.buildDir;
       for (const segment of dir.split("/")) {

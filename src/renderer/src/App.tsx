@@ -1,15 +1,128 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import type { MenuCommand } from "../../shared/api";
 import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
-import { Sidebar } from "./components/Sidebar";
-import { TexSetup } from "./components/TexSetup";
+import { NewProjectDialog } from "./components/NewProjectDialog";
 import { PreviewPane } from "./components/PreviewPane";
+import { SettingsDialog } from "./components/SettingsDialog";
+import { Sidebar } from "./components/Sidebar";
+import { Splitter } from "./components/Splitter";
+import { TexSetup } from "./components/TexSetup";
 import { Toolbar } from "./components/Toolbar";
+import { UpdateToast } from "./components/UpdateToast";
+import { Welcome } from "./components/Welcome";
+import type { Workspace } from "./workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
+
+const SIDEBAR_RANGE = [160, 420] as const;
+const EDITOR_RANGE = [0.2, 0.8] as const;
+const SPLITTER_WIDTH = 5;
+
+function clamp(value: number, [min, max]: readonly [number, number]): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
+  const actions: Record<MenuCommand, () => void> = {
+    "new-project": () => {
+      workspace.setDialog("new-project");
+    },
+    "open-project": () => void workspace.openProject(),
+    compile: () => {
+      workspace.compileNow();
+    },
+    "save-pdf": () => void workspace.savePdfAs(),
+    "clean-build": () => void workspace.cleanBuild(),
+    "reveal-project": () => {
+      workspace.revealProject();
+    },
+    settings: () => {
+      workspace.setDialog("settings");
+    },
+    "view-source": () => {
+      workspace.setLayout({ viewMode: "source" });
+    },
+    "view-split": () => {
+      workspace.setLayout({ viewMode: "split" });
+    },
+    "view-preview": () => {
+      workspace.setLayout({ viewMode: "preview" });
+    },
+    "sync-to-pdf": () => void workspace.syncToPdf(),
+  };
+  actions[command]();
+}
+
+function ProjectWorkspace() {
+  const workspace = useWorkspace();
+  const { layout } = useWorkspaceSnapshot();
+  const containerRef = useRef<HTMLElement>(null);
+  const showEditor = layout.viewMode !== "preview";
+  const showPreview = layout.viewMode !== "source";
+
+  const moveEditorSplit = (clientX: number) => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (rect === undefined) {
+      return;
+    }
+    const left = rect.left + layout.sidebarWidth + SPLITTER_WIDTH;
+    const available = rect.right - left - SPLITTER_WIDTH;
+    if (available > 0) {
+      workspace.setLayout({ editorFraction: clamp((clientX - left) / available, EDITOR_RANGE) });
+    }
+  };
+
+  return (
+    <main
+      ref={containerRef}
+      className={`workspace workspace--${layout.viewMode}`}
+      style={{
+        gridTemplateColumns: `${String(layout.sidebarWidth)}px ${String(SPLITTER_WIDTH)}px ${
+          showEditor && showPreview
+            ? `minmax(0, ${String(layout.editorFraction)}fr) ${String(SPLITTER_WIDTH)}px minmax(0, ${String(1 - layout.editorFraction)}fr)`
+            : "minmax(0, 1fr) 0 0"
+        }`,
+      }}
+    >
+      <Sidebar />
+      <Splitter
+        label="Resize sidebar"
+        onMove={(clientX) => {
+          const left = containerRef.current?.getBoundingClientRect().left ?? 0;
+          workspace.setLayout({ sidebarWidth: clamp(clientX - left, SIDEBAR_RANGE) });
+        }}
+        onStep={(direction) => {
+          workspace.setLayout({
+            sidebarWidth: clamp(layout.sidebarWidth + direction * 16, SIDEBAR_RANGE),
+          });
+        }}
+      />
+      <div className="workspace__slot" hidden={!showEditor}>
+        <EditorPane />
+      </div>
+      {showEditor && showPreview ? (
+        <Splitter
+          label="Resize editor and preview"
+          onMove={moveEditorSplit}
+          onStep={(direction) => {
+            workspace.setLayout({
+              editorFraction: clamp(layout.editorFraction + direction * 0.04, EDITOR_RANGE),
+            });
+          }}
+        />
+      ) : (
+        <div />
+      )}
+      <div className="workspace__slot" hidden={!showPreview}>
+        <PreviewPane />
+      </div>
+    </main>
+  );
+}
 
 export function App() {
   const workspace = useWorkspace();
-  const { error } = useWorkspaceSnapshot();
+  const { error, project, dialog } = useWorkspaceSnapshot();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -19,8 +132,12 @@ export function App() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
+    const unsubscribe = window.latexApp.onMenuCommand((command) => {
+      runMenuCommand(workspace, command);
+    });
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      unsubscribe();
     };
   }, [workspace]);
 
@@ -32,7 +149,7 @@ export function App() {
           <span>{error}</span>
           <button
             type="button"
-            className="text-button"
+            className="button"
             onClick={() => {
               workspace.dismissError();
             }}
@@ -41,12 +158,11 @@ export function App() {
           </button>
         </div>
       )}
-      <main className="workspace">
-        <Sidebar />
-        <EditorPane />
-        <PreviewPane />
-      </main>
-      <BottomPanel />
+      {project === null ? <Welcome /> : <ProjectWorkspace />}
+      {project !== null && <BottomPanel />}
+      {dialog === "new-project" && <NewProjectDialog />}
+      {dialog === "settings" && <SettingsDialog />}
+      <UpdateToast />
       <TexSetup />
     </div>
   );
