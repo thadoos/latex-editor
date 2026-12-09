@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, readdir, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { TexInstallProgress } from "../../shared/api";
@@ -33,6 +33,16 @@ const ASSETS: Readonly<Record<string, TinyTexAsset>> = {
     sha256: "13d4d59352f1a16c93bc982ac5c6d23f4b6b8f3c9b3f6399d7a75f28c0ead03f",
     size: 54_004_140,
   },
+  "win32-x64": {
+    name: `TinyTeX-1-windows-${TINYTEX_VERSION}.exe`,
+    sha256: "2b2293bfbdf03557b5a680f32a6aaee7f35ec9653a776c4e215522b83155e8c0",
+    size: 73_775_585,
+  },
+  "win32-arm64": {
+    name: `TinyTeX-1-windows-${TINYTEX_VERSION}.exe`,
+    sha256: "2b2293bfbdf03557b5a680f32a6aaee7f35ec9653a776c4e215522b83155e8c0",
+    size: 73_775_585,
+  },
   "linux-arm64": {
     name: `TinyTeX-1-linux-arm64-${TINYTEX_VERSION}.tar.xz`,
     sha256: "ab5174fd70b58286c20861129026f9de0943fdc04705b6db9d18018e4e7e313a",
@@ -46,6 +56,16 @@ export function tinyTexAsset(platform: NodeJS.Platform, arch: string): TinyTexAs
 
 export function assetUrl(asset: TinyTexAsset): string {
   return `https://github.com/rstudio/tinytex-releases/releases/download/${TINYTEX_VERSION}/${asset.name}`;
+}
+
+export function extractCommand(
+  platform: NodeJS.Platform,
+  archive: string,
+  destination: string,
+): { readonly command: string; readonly args: readonly string[] } {
+  return platform === "win32"
+    ? { command: archive, args: ["-y", `-o${destination}`] }
+    : { command: "tar", args: ["-xf", archive, "-C", destination] };
 }
 
 export class InstallError extends Error {
@@ -63,7 +83,7 @@ async function download(
   if (!response.ok || response.body === null) {
     throw new InstallError(`Download failed with HTTP ${String(response.status)}`);
   }
-  const total = Number(response.headers.get("content-length")) || expected.size;
+  const total = Number(response.headers.get("content-length")) || expected.size || 1;
   const hash = createHash("sha256");
   let received = 0;
   let lastReport = 0;
@@ -123,15 +143,32 @@ export async function findManagedInstall(
   return null;
 }
 
+export function tlmgrInvocation(
+  install: TexInstall,
+  platform: NodeJS.Platform,
+): { readonly command: string; readonly args: readonly string[] } {
+  if (platform === "win32") {
+    const root = resolve(install.binDir, "..", "..");
+    return {
+      command: join(root, "tlpkg", "tlperl", "bin", "perl.exe"),
+      args: [join(root, "texmf-dist", "scripts", "texlive", "tlmgr.pl")],
+    };
+  }
+  const tlmgr = join(install.binDir, "tlmgr");
+  return install.perl === null
+    ? { command: tlmgr, args: [] }
+    : { command: install.perl, args: [tlmgr] };
+}
+
 export async function runTlmgr(
   install: TexInstall,
   args: readonly string[],
   timeoutMs = 15 * 60_000,
 ) {
-  const tlmgr = join(install.binDir, process.platform === "win32" ? "tlmgr.bat" : "tlmgr");
+  const invocation = tlmgrInvocation(install, process.platform);
   return runProcess({
-    command: install.perl ?? tlmgr,
-    args: install.perl === null ? args : [tlmgr, ...args],
+    command: invocation.command,
+    args: [...invocation.args, ...args],
     cwd: install.binDir,
     extraPath: install.binDir,
     timeoutMs,
@@ -147,7 +184,10 @@ export async function installTinyTex(options: InstallOptions): Promise<TexInstal
   }
   const { installRoot, onProgress, signal } = options;
   await mkdir(installRoot, { recursive: true });
-  const archive = join(installRoot, `${asset.name}.part`);
+  const archive = join(
+    installRoot,
+    options.environment.platform === "win32" ? `download-${asset.name}` : `${asset.name}.part`,
+  );
   const staging = join(installRoot, "staging");
   await rm(staging, { recursive: true, force: true });
   try {
@@ -157,8 +197,7 @@ export async function installTinyTex(options: InstallOptions): Promise<TexInstal
     onProgress({ phase: "extracting", message: "Extracting", fraction: null });
     await mkdir(staging);
     const extracted = await runProcess({
-      command: "tar",
-      args: ["-xf", archive, "-C", staging],
+      ...extractCommand(options.environment.platform, archive, staging),
       cwd: installRoot,
       extraPath: "",
       timeoutMs: 10 * 60_000,
@@ -187,7 +226,10 @@ export async function installTinyTex(options: InstallOptions): Promise<TexInstal
 
     onProgress({ phase: "warming", message: "Preparing biber", fraction: null });
     await runProcess({
-      command: join(install.binDir, "biber"),
+      command: join(
+        install.binDir,
+        options.environment.platform === "win32" ? "biber.exe" : "biber",
+      ),
       args: ["--version"],
       cwd: install.binDir,
       extraPath: install.binDir,

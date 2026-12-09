@@ -9,6 +9,7 @@ import {
   type ProjectInfo,
   type SyncTexBox,
   type TexStatus,
+  type UpdateStatus,
   type Unsubscribe,
 } from "../shared/api";
 
@@ -57,6 +58,17 @@ const api: LatexAppApi = {
       readonly file: string;
       readonly line: number;
     } | null>,
+  getUpdateStatus: () => ipcRenderer.invoke(IpcChannel.getUpdateStatus) as Promise<UpdateStatus>,
+  checkForUpdates: () => {
+    ipcRenderer.send(IpcChannel.checkForUpdates);
+  },
+  installUpdate: () => {
+    ipcRenderer.send(IpcChannel.installUpdate);
+  },
+  onUpdateStatus: (listener) =>
+    subscribe(IpcChannel.updateStatus, (payload) => {
+      listener(payload as UpdateStatus);
+    }),
   getTexStatus: () => ipcRenderer.invoke(IpcChannel.getTexStatus) as Promise<TexStatus>,
   installManagedTex: () => {
     ipcRenderer.send(IpcChannel.installManagedTex);

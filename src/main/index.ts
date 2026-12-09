@@ -8,6 +8,7 @@ import { registerIpc, type IpcHandle } from "./ipc";
 import { hasSameOrigin } from "./navigation";
 import { AppSettingsStore } from "./settings/app-settings";
 import { TexManager } from "./tex/tex-manager";
+import { Updater } from "./updater";
 import { IpcChannel } from "../shared/api";
 
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
@@ -82,7 +83,14 @@ void app.whenReady().then(async () => {
       ipc?.broadcast(IpcChannel.texStatus, status);
     },
   });
-  ipc = registerIpc({ isTrustedSender, texManager, settings });
+  const updater = new Updater({
+    channel: () => settings.current.updateChannel,
+    onStatus: (status) => {
+      ipc?.broadcast(IpcChannel.updateStatus, status);
+    },
+  });
+  ipc = registerIpc({ isTrustedSender, texManager, settings, updater: () => updater });
+  updater.start();
   void texManager.resolve();
   if (devServerUrl === undefined) {
     handleAppProtocol(join(import.meta.dirname, "../renderer"));

@@ -1,5 +1,6 @@
 appId: com.thadoos.latexeditor
 productName: LaTeX Editor
+copyright: Copyright © 2026 thadoos
 directories:
   buildResources: build
   output: release
@@ -7,12 +8,52 @@ files:
   - out/**
   - package.json
   - "!**/*.map"
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+asar: true
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
 mac:
   category: public.app-category.productivity
   target:
     - target: dmg
       arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
   darkModeSupport: true
   hardenedRuntime: true
   gatekeeperAssess: false
-publish: null
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+dmg:
+  writeUpdateInfo: false
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  signtoolOptions:
+    publisherName: thadoos
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  differentialPackage: true
+linux:
+  category: Office
+  target:
+    - target: AppImage
+      arch: [x64, arm64]
+    - target: deb
+      arch: [x64, arm64]
+  maintainer: thadoos
+  synopsis: Offline LaTeX editor with live PDF preview
+publish:
+  provider: github
+  owner: thadoos
+  repo: latex-editor
+  releaseType: draft

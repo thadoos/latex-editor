@@ -89,6 +89,13 @@ export interface TexStatus {
   readonly managedInstallSupported: boolean;
 }
 
+export interface UpdateStatus {
+  readonly state:
+    "unsupported" | "idle" | "checking" | "current" | "downloading" | "ready" | "error";
+  readonly version: string | null;
+  readonly message: string | null;
+}
+
 export interface SyncTexBox {
   readonly page: number;
   readonly x: number;
@@ -129,6 +136,10 @@ export interface LatexAppApi {
     x: number,
     y: number,
   ): Promise<{ readonly file: string; readonly line: number } | null>;
+  getUpdateStatus(): Promise<UpdateStatus>;
+  checkForUpdates(): void;
+  installUpdate(): void;
+  onUpdateStatus(listener: (status: UpdateStatus) => void): Unsubscribe;
   getTexStatus(): Promise<TexStatus>;
   installManagedTex(): void;
   chooseCustomTex(): Promise<void>;
@@ -152,6 +163,10 @@ export const IpcChannel = {
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",
   texStatus: "tex:status",
+  updateStatus: "update:status",
+  getUpdateStatus: "update:get-status",
+  checkForUpdates: "update:check",
+  installUpdate: "update:install",
   syncToPdf: "synctex:to-pdf",
   syncToSource: "synctex:to-source",
   getTexStatus: "tex:get-status",

@@ -1,6 +1,6 @@
 {
   "name": "latex-editor",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
@@ -19,9 +19,11 @@
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test",
     "prepare": "simple-git-hooks",
     "postinstall": "install-electron",
-    "dist:local": "npm run build && electron-builder --mac dir --arm64",
+    "dist:local": "npm run build && electron-builder --mac dir --arm64 --publish never",
     "install:local": "bash scripts/install-local.sh",
-    "update:local": "npm run dist:local && npm run install:local"
+    "update:local": "npm run dist:local && npm run install:local",
+    "dist": "npm run build && electron-builder --publish never",
+    "release": "npm run build && electron-builder --publish always"
   },
   "simple-git-hooks": {
     "pre-commit": "npx lint-staged"
@@ -66,5 +68,10 @@
     "vite": "8.4.2",
     "vitest": "5.1.2"
   },
-  "description": "Offline LaTeX editor"
+  "description": "Offline LaTeX editor with live PDF preview",
+  "dependencies": {
+    "electron-updater": "6.8.12"
+  },
+  "author": "thadoos",
+  "homepage": "https://github.com/thadoos/latex-editor"
 }

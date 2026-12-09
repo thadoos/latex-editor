@@ -35,7 +35,12 @@ export async function findPackageForFile(
   return result?.exitCode === 0 ? parseSearchOutput(result.output, file) : null;
 }
 
+const PACKAGE_NAME = /^[\w][\w.+-]*$/;
+
 export async function installPackage(install: TexInstall, name: string): Promise<boolean> {
+  if (!PACKAGE_NAME.test(name)) {
+    return false;
+  }
   const result = await runTlmgr(install, ["install", name], 10 * 60_000).catch(() => null);
   return result?.exitCode === 0;
 }

@@ -9,6 +9,7 @@ import { IpcChannel, type ProjectInfo } from "../shared/api";
 import { ProjectSession } from "./project/session";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
 import type { TexManager } from "./tex/tex-manager";
+import type { Updater } from "./updater";
 
 function requireNumber(value: unknown, name: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -28,13 +29,19 @@ export interface IpcDependencies {
   readonly isTrustedSender: (contents: WebContents) => boolean;
   readonly texManager: TexManager;
   readonly settings: AppSettingsStore;
+  readonly updater: () => Updater;
 }
 
 export interface IpcHandle {
   readonly broadcast: (channel: string, payload: unknown) => void;
 }
 
-export function registerIpc({ isTrustedSender, texManager, settings }: IpcDependencies): IpcHandle {
+export function registerIpc({
+  isTrustedSender,
+  texManager,
+  settings,
+  updater,
+}: IpcDependencies): IpcHandle {
   let session: ProjectSession | null = null;
 
   const broadcast = (channel: string, payload: unknown) => {
@@ -142,6 +149,16 @@ export function registerIpc({ isTrustedSender, texManager, settings }: IpcDepend
 
   handle(IpcChannel.getTexStatus, () => texManager.status);
 
+  handle(IpcChannel.getUpdateStatus, () => updater().status);
+
+  on(IpcChannel.checkForUpdates, () => {
+    void updater().check();
+  });
+
+  on(IpcChannel.installUpdate, () => {
+    updater().install();
+  });
+
   handle(IpcChannel.chooseCustomTex, async (event) => {
     const binDir = await chooseDirectory(event.sender, "Choose the folder that contains latexmk");
     if (binDir !== null) {
@@ -157,6 +174,9 @@ export function registerIpc({ isTrustedSender, texManager, settings }: IpcDepend
     const updated = await settings.update(sanitised);
     if ("texSource" in sanitised) {
       void texManager.resolve();
+    }
+    if ("updateChannel" in sanitised) {
+      void updater().check();
     }
     return updated;
   });
