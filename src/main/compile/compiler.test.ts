@@ -1,4 +1,4 @@
-import { access } from "node:fs/promises";
+import { access, lstat, readdir, symlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -70,6 +70,24 @@ describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
         .toString(),
     ).toBe("%PDF-");
     await access(join(root, ".latexapp-build", "chapters", "intro.aux"));
+    expect(outcome.problems).toContainEqual({
+      severity: "warning",
+      file: "main.tex",
+      line: 4,
+      message: "Reference `missing' on page 2 undefined on input line 4.",
+    });
+  }, 60_000);
+
+  it("replaces a symlinked build folder instead of writing through it", async () => {
+    const outside = await makeProject({});
+    const { root, compiler } = await compilerFor({
+      "main.tex": "\\documentclass{article}\n\\begin{document}\nx\n\\end{document}\n",
+    });
+    await symlink(outside, join(root, ".latexapp-build"));
+    const outcome = await compiler.compile();
+    expect(outcome.status).toBe("success");
+    expect((await lstat(join(root, ".latexapp-build"))).isDirectory()).toBe(true);
+    expect(await readdir(outside)).toEqual([]);
   }, 60_000);
 
   it("reports a failed compile with the first error line and no PDF", async () => {
@@ -80,6 +98,12 @@ describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
     expect(outcome.status).toBe("failed");
     expect(outcome.pdf).toBeNull();
     expect(outcome.message).toMatch(/main\.tex:3: Undefined control sequence/);
+    expect(outcome.problems[0]).toEqual({
+      severity: "error",
+      file: "main.tex",
+      line: 3,
+      message: "Undefined control sequence.",
+    });
   }, 60_000);
 
   it("fails clearly when no file declares \\documentclass", async () => {

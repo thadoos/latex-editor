@@ -1,9 +1,11 @@
-import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import { BUILD_DIR_NAME } from "../project/ignore";
+import type { Problem } from "../../shared/api";
 import type { ProjectSettings } from "../project/settings";
 import { texSearchPath, type TexInstall } from "../tex/locate";
 import { buildLatexmkArgs, chooseEngine } from "./latexmk-args";
+import { parseLog, parseToolOutput } from "./log-parser";
 import { parseMagicComments } from "./magic-comments";
 import { resolveRootFile } from "./root-file";
 import { runProcess, type ProcessResult } from "./run-process";
@@ -17,6 +19,7 @@ export interface CompileOutcome {
   readonly message: string | null;
   readonly pdf: Uint8Array | null;
   readonly log: string;
+  readonly problems: readonly Problem[];
 }
 
 export interface CompilerSources {
@@ -31,6 +34,13 @@ export interface CompilerSources {
 }
 
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
+export const TEX_ENVIRONMENT: Readonly<Record<string, string>> = {
+  max_print_line: "100000",
+  error_line: "254",
+  half_error_line: "238",
+  shell_escape: "p",
+  openout_any: "p",
+};
 const WARNING_PATTERN = /(?:LaTeX|Package \S+) Warning:|Overfull \\[hv]box/;
 const FILE_LINE_ERROR = /^(?:\.\/)?[^\s:][^:\n]*:\d+: .+$/m;
 const TEX_ERROR = /^! .+$/m;
@@ -65,6 +75,21 @@ async function removeAuxFiles(dir: string): Promise<void> {
   );
 }
 
+async function ensureRealDirectory(path: string): Promise<void> {
+  try {
+    const stats = await lstat(path);
+    if (stats.isDirectory()) {
+      return;
+    }
+    await rm(path, { force: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+  }
+  await mkdir(path);
+}
+
 export class Compiler {
   #lastRunSucceeded = false;
 
@@ -83,6 +108,7 @@ export class Compiler {
       message,
       pdf: null,
       log,
+      problems: [{ severity: "error", file: null, line: null, message }],
     });
 
     const { tex } = this.sources;
@@ -119,6 +145,7 @@ export class Compiler {
         args: tex.perl === null ? args : [tex.latexmk, ...args],
         cwd: this.sources.root,
         extraPath: texSearchPath(tex),
+        env: TEX_ENVIRONMENT,
         timeoutMs: this.sources.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       });
 
@@ -131,10 +158,14 @@ export class Compiler {
   }
 
   async #prepareBuildDir(): Promise<void> {
-    await mkdir(this.buildDir, { recursive: true });
-    await Promise.all(
-      this.sources.directories().map((dir) => mkdir(join(this.buildDir, dir), { recursive: true })),
-    );
+    await ensureRealDirectory(this.buildDir);
+    for (const dir of [...this.sources.directories()].sort()) {
+      let current = this.buildDir;
+      for (const segment of dir.split("/")) {
+        current = join(current, segment);
+        await ensureRealDirectory(current);
+      }
+    }
   }
 
   async #outcome(
@@ -149,6 +180,8 @@ export class Compiler {
       result.exitCode === 0 ? await readOptional(join(this.buildDir, `${jobName}.pdf`)) : null;
     const durationMs = performance.now() - started;
 
+    const problems = [...parseLog(log, this.sources.root), ...parseToolOutput(result.output)];
+
     if (pdf === null) {
       this.#lastRunSucceeded = false;
       const message = result.timedOut
@@ -157,16 +190,28 @@ export class Compiler {
           firstErrorMessage(result.output) ??
           latexmkSummary(result.output) ??
           "Compilation failed.");
-      return { status: "failed", rootFile, durationMs, message, pdf: null, log };
+      const withSummary = problems.some((problem) => problem.severity === "error")
+        ? problems
+        : [{ severity: "error" as const, file: null, line: null, message }, ...problems];
+      return {
+        status: "failed",
+        rootFile,
+        durationMs,
+        message,
+        pdf: null,
+        log,
+        problems: withSummary,
+      };
     }
     this.#lastRunSucceeded = true;
     return {
-      status: hasWarnings(log) ? "warnings" : "success",
+      status: problems.length > 0 || hasWarnings(log) ? "warnings" : "success",
       rootFile,
       durationMs,
       message: null,
       pdf: new Uint8Array(pdf),
       log,
+      problems,
     };
   }
 }

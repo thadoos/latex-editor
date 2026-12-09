@@ -12,6 +12,13 @@ export interface ProjectInfo {
   readonly autoCompile: boolean;
 }
 
+export interface Problem {
+  readonly severity: "error" | "warning";
+  readonly file: string | null;
+  readonly line: number | null;
+  readonly message: string;
+}
+
 export type CompileStatus = "idle" | "compiling" | "success" | "warnings" | "failed";
 
 export interface CompileState {
@@ -20,6 +27,7 @@ export interface CompileState {
   readonly pdfVersion: number;
   readonly durationMs: number | null;
   readonly message: string | null;
+  readonly problems: readonly Problem[];
 }
 
 export type Unsubscribe = () => void;
@@ -32,6 +40,7 @@ export interface LatexAppApi {
   setActiveFile(path: string | null): void;
   requestCompile(options?: { readonly force: boolean }): void;
   readPdf(): Promise<Uint8Array | null>;
+  readLog(): Promise<string>;
   onCompileState(listener: (state: CompileState) => void): Unsubscribe;
   onTreeChanged(listener: (tree: readonly FileNode[]) => void): Unsubscribe;
   onFileChanged(listener: (path: string) => void): Unsubscribe;
@@ -44,6 +53,7 @@ export const IpcChannel = {
   setActiveFile: "file:set-active",
   requestCompile: "compile:request",
   readPdf: "compile:read-pdf",
+  readLog: "compile:read-log",
   compileState: "compile:state",
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",

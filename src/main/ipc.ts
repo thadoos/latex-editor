@@ -94,6 +94,8 @@ export function registerIpc(isTrustedSender: (contents: WebContents) => boolean)
 
   handle(IpcChannel.readPdf, () => session?.lastGoodPdf ?? null);
 
+  handle(IpcChannel.readLog, () => session?.lastLog ?? "");
+
   on(IpcChannel.setActiveFile, (path) => {
     session?.setActiveFile(path === null ? null : requireString(path, "path"));
   });

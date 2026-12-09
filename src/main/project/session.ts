@@ -46,7 +46,9 @@ export class ProjectSession {
     pdfVersion: 0,
     durationMs: null,
     message: null,
+    problems: [],
   };
+  #lastLog = "";
   readonly #compiler: Compiler;
   readonly #scheduler: CompileScheduler;
 
@@ -113,6 +115,10 @@ export class ProjectSession {
     void this.#scheduler.request();
   }
 
+  get lastLog(): string {
+    return this.#lastLog;
+  }
+
   get lastGoodPdf(): Uint8Array | null {
     return this.#lastGoodPdf;
   }
@@ -145,18 +151,22 @@ export class ProjectSession {
       if (outcome.pdf !== null) {
         this.#lastGoodPdf = outcome.pdf;
       }
+      this.#lastLog = outcome.log;
       this.#publishCompileState({
         status: outcome.status,
         rootFile: outcome.rootFile,
         durationMs: Math.round(outcome.durationMs),
         message: outcome.message,
+        problems: outcome.problems,
         pdfVersion:
           outcome.pdf === null ? this.#compileState.pdfVersion : this.#compileState.pdfVersion + 1,
       });
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       this.#publishCompileState({
         status: "failed",
-        message: error instanceof Error ? error.message : String(error),
+        message,
+        problems: [{ severity: "error", file: null, line: null, message }],
       });
     }
   }

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
 import { FileTree } from "./components/FileTree";
 import { PreviewPane } from "./components/PreviewPane";
@@ -44,6 +45,7 @@ export function App() {
         <EditorPane />
         <PreviewPane />
       </main>
+      <BottomPanel />
     </div>
   );
 }

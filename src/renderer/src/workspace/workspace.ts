@@ -1,7 +1,9 @@
-import type { EditorState } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { setDiagnostics } from "@codemirror/lint";
+import { EditorSelection, type EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import type { CompileState, FileNode, LatexAppApi, ProjectInfo } from "../../../shared/api";
 import { DebouncedSaver } from "../editor/autosave";
+import { diagnosticsFor } from "../editor/diagnostics";
 import { createLatexState, externalReload } from "../editor/latex-extensions";
 
 export const AUTOSAVE_DELAY_MS = 1000;
@@ -42,6 +44,7 @@ const INITIAL_COMPILE_STATE: CompileState = {
   pdfVersion: 0,
   durationMs: null,
   message: null,
+  problems: [],
 };
 
 export class Workspace {
@@ -64,7 +67,11 @@ export class Workspace {
   constructor(private readonly api: LatexAppApi) {
     this.#saver = new DebouncedSaver(AUTOSAVE_DELAY_MS, (path) => this.#save(path));
     api.onCompileState((compile) => {
+      const problemsChanged = compile.problems !== this.#snapshot.compile.problems;
       this.#update({ compile });
+      if (problemsChanged && compile.status !== "compiling") {
+        this.#applyDiagnostics();
+      }
     });
     api.onTreeChanged((tree) => {
       this.#update({ tree });
@@ -120,7 +127,13 @@ export class Workspace {
         return;
       }
       const text = result.value;
-      this.#states.set(path, this.#createState(path, text));
+      const state = this.#createState(path, text);
+      this.#states.set(
+        path,
+        state.update(
+          setDiagnostics(state, diagnosticsFor(path, this.#snapshot.compile.problems, state.doc)),
+        ).state,
+      );
       this.#savedText.set(path, text);
     }
     const openPaths = this.#snapshot.openPaths.includes(path)
@@ -144,6 +157,21 @@ export class Workspace {
     this.#update({ openPaths, activePath });
     this.api.setActiveFile(activePath);
     this.#syncView();
+  }
+
+  async revealLine(path: string, line: number | null): Promise<void> {
+    await this.openFile(path);
+    const view = this.#view;
+    if (view === null || this.#snapshot.activePath !== path) {
+      return;
+    }
+    const doc = view.state.doc;
+    const target = doc.line(Math.min(Math.max(line ?? 1, 1), doc.lines));
+    view.dispatch({
+      selection: EditorSelection.cursor(target.from),
+      effects: EditorView.scrollIntoView(target.from, { y: "center" }),
+    });
+    view.focus();
   }
 
   async saveAllAndCompile(): Promise<void> {
@@ -227,6 +255,19 @@ export class Workspace {
     }
     this.#savedText.set(path, text);
     this.#setDirty(path, false);
+  }
+
+  #applyDiagnostics(): void {
+    const { problems } = this.#snapshot.compile;
+    for (const [path, state] of this.#states) {
+      const effect = setDiagnostics(state, diagnosticsFor(path, problems, state.doc));
+      if (this.#view !== null && this.#snapshot.activePath === path) {
+        this.#view.dispatch(effect);
+        this.#states.set(path, this.#view.state);
+      } else {
+        this.#states.set(path, state.update(effect).state);
+      }
+    }
   }
 
   #setDirty(path: string, dirty: boolean): void {

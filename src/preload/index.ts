@@ -31,6 +31,7 @@ const api: LatexAppApi = {
     ipcRenderer.send(IpcChannel.requestCompile, options?.force === true);
   },
   readPdf: () => ipcRenderer.invoke(IpcChannel.readPdf) as Promise<Uint8Array | null>,
+  readLog: () => ipcRenderer.invoke(IpcChannel.readLog) as Promise<string>,
   onCompileState: (listener) =>
     subscribe(IpcChannel.compileState, (payload) => {
       listener(payload as CompileState);

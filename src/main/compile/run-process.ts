@@ -14,13 +14,14 @@ export interface RunOptions {
   readonly cwd: string;
   readonly extraPath: string;
   readonly timeoutMs: number;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 const MAX_OUTPUT_CHARS = 200_000;
 
 export function runProcess(options: RunOptions): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env };
+    const env = { ...process.env, ...options.env };
     env.PATH = [options.extraPath, env.PATH].filter(Boolean).join(delimiter);
     let child: ChildProcessByStdio<null, Readable, Readable>;
     try {

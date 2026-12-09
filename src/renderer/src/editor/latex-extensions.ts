@@ -7,6 +7,7 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
+import { lintGutter } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { Annotation, EditorState, type Extension } from "@codemirror/state";
 import {
@@ -48,6 +49,9 @@ const darkTheme = EditorView.theme(
       backgroundColor: "#2f3a4f !important",
     },
     ".cm-matchingBracket": { backgroundColor: "#2f3a4f", outline: "none" },
+    ".cm-tooltip": { backgroundColor: "#1f1f23", border: "1px solid #2a2a2e", color: "#e6e6e8" },
+    ".cm-diagnostic-error": { borderLeft: "3px solid #f28b82" },
+    ".cm-diagnostic-warning": { borderLeft: "3px solid #fdd663" },
   },
   { dark: true },
 );
@@ -55,6 +59,7 @@ const darkTheme = EditorView.theme(
 export function latexExtensions(onDocChanged: (state: EditorState) => void): Extension[] {
   return [
     lineNumbers(),
+    lintGutter(),
     highlightActiveLineGutter(),
     highlightSpecialChars(),
     history(),
