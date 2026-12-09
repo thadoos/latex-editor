@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { app, BrowserWindow, session } from "electron";
+import { app, BrowserWindow, session, type WebContents } from "electron";
 import { APP_ORIGIN } from "./app-path";
 import { handleAppProtocol, registerAppScheme } from "./app-protocol";
 import { buildContentSecurityPolicy } from "./csp";
+import { registerIpc } from "./ipc";
 import { hasSameOrigin } from "./navigation";
 
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
@@ -18,6 +19,10 @@ function applyDevServerContentSecurityPolicy(): void {
       },
     });
   });
+}
+
+function isTrustedSender(contents: WebContents): boolean {
+  return hasSameOrigin(contents.getURL(), rendererUrl);
 }
 
 function createMainWindow(): void {
@@ -61,6 +66,7 @@ app.on("window-all-closed", () => {
 });
 
 void app.whenReady().then(() => {
+  registerIpc(isTrustedSender);
   if (devServerUrl === undefined) {
     handleAppProtocol(join(import.meta.dirname, "../renderer"));
   } else {

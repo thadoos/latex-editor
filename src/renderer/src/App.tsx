@@ -1,8 +1,49 @@
+import { useEffect } from "react";
+import { EditorPane } from "./components/EditorPane";
+import { FileTree } from "./components/FileTree";
+import { PreviewPane } from "./components/PreviewPane";
+import { Toolbar } from "./components/Toolbar";
+import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
+
 export function App() {
+  const workspace = useWorkspace();
+  const { error } = useWorkspaceSnapshot();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void workspace.saveAllAndCompile();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [workspace]);
+
   return (
-    <main className="workspace" data-platform={window.latexApp.platform}>
-      <section className="pane">Editor</section>
-      <section className="pane">Preview</section>
-    </main>
+    <div className="app" data-platform={window.latexApp.platform}>
+      <Toolbar />
+      {error !== null && (
+        <div className="error-banner" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              workspace.dismissError();
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      <main className="workspace">
+        <FileTree />
+        <EditorPane />
+        <PreviewPane />
+      </main>
+    </div>
   );
 }

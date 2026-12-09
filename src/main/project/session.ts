@@ -1,0 +1,191 @@
+import { createHash } from "node:crypto";
+import { basename } from "node:path";
+import type { CompileState, FileNode, ProjectInfo } from "../../shared/api";
+import { Compiler } from "../compile/compiler";
+import { CompileScheduler } from "../compile/scheduler";
+import type { TexInstall } from "../tex/locate";
+import { SETTINGS_FILE_NAME } from "./ignore";
+import { resolveRealProjectPath } from "./paths";
+import { DEFAULT_SETTINGS, readProjectSettings, type ProjectSettings } from "./settings";
+import {
+  DEFAULT_TEXT_FORMAT,
+  encodeText,
+  readTextFile,
+  writeFileAtomic,
+  type TextFormat,
+} from "./text-files";
+import { listDirectories, listFiles, readProjectTree } from "./tree";
+import { watchProject, type ProjectWatcher } from "./watcher";
+
+export interface SessionEvents {
+  readonly compileState: (state: CompileState) => void;
+  readonly treeChanged: (tree: readonly FileNode[]) => void;
+  readonly fileChanged: (relativePath: string) => void;
+}
+
+interface KnownFile {
+  readonly format: TextFormat;
+  readonly hash: string;
+}
+
+function hashOf(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+export class ProjectSession {
+  #tree: readonly FileNode[] = [];
+  #settings: ProjectSettings = DEFAULT_SETTINGS;
+  #activeFile: string | null = null;
+  #knownFiles = new Map<string, KnownFile>();
+  #watcher: ProjectWatcher | null = null;
+  #lastGoodPdf: Uint8Array | null = null;
+  #forceNextCompile = false;
+  #compileState: CompileState = {
+    status: "idle",
+    rootFile: null,
+    pdfVersion: 0,
+    durationMs: null,
+    message: null,
+  };
+  readonly #compiler: Compiler;
+  readonly #scheduler: CompileScheduler;
+
+  private constructor(
+    readonly root: string,
+    tex: TexInstall | null,
+    private readonly events: SessionEvents,
+  ) {
+    this.#compiler = new Compiler({
+      root,
+      tex,
+      settings: () => this.#settings,
+      activeFile: () => this.#activeFile,
+      texFiles: () => listFiles(this.#tree).filter((file) => file.endsWith(".tex")),
+      directories: () => listDirectories(this.#tree),
+      readText: (relativePath) => this.#readTextOrNull(relativePath),
+    });
+    this.#scheduler = new CompileScheduler(() => this.#runCompile());
+  }
+
+  static async open(
+    root: string,
+    tex: TexInstall | null,
+    events: SessionEvents,
+  ): Promise<ProjectSession> {
+    const session = new ProjectSession(root, tex, events);
+    session.#settings = await readProjectSettings(root);
+    session.#tree = await readProjectTree(root);
+    session.#watcher = watchProject(root, (paths) => {
+      void session.#handleExternalChanges(paths);
+    });
+    return session;
+  }
+
+  info(): ProjectInfo {
+    return {
+      root: this.root,
+      name: basename(this.root),
+      tree: this.#tree,
+      autoCompile: this.#settings.autoCompile,
+    };
+  }
+
+  async readFile(relativePath: string): Promise<string> {
+    const absolute = await resolveRealProjectPath(this.root, relativePath);
+    const { text, format } = await readTextFile(absolute);
+    this.#knownFiles.set(relativePath, { format, hash: hashOf(text) });
+    return text;
+  }
+
+  async writeFile(relativePath: string, text: string): Promise<void> {
+    const absolute = await resolveRealProjectPath(this.root, relativePath);
+    const format = this.#knownFiles.get(relativePath)?.format ?? DEFAULT_TEXT_FORMAT;
+    this.#knownFiles.set(relativePath, { format, hash: hashOf(text) });
+    await writeFileAtomic(absolute, encodeText(text, format));
+  }
+
+  setActiveFile(relativePath: string | null): void {
+    this.#activeFile = relativePath;
+  }
+
+  requestCompile(force = false): void {
+    this.#forceNextCompile ||= force;
+    void this.#scheduler.request();
+  }
+
+  get lastGoodPdf(): Uint8Array | null {
+    return this.#lastGoodPdf;
+  }
+
+  close(): void {
+    this.#watcher?.close();
+    this.#watcher = null;
+  }
+
+  async #readTextOrNull(relativePath: string): Promise<string | null> {
+    try {
+      const absolute = await resolveRealProjectPath(this.root, relativePath);
+      return (await readTextFile(absolute)).text;
+    } catch {
+      return null;
+    }
+  }
+
+  #publishCompileState(next: Partial<CompileState>): void {
+    this.#compileState = { ...this.#compileState, ...next };
+    this.events.compileState(this.#compileState);
+  }
+
+  async #runCompile(): Promise<void> {
+    this.#publishCompileState({ status: "compiling", message: null });
+    try {
+      const force = this.#forceNextCompile;
+      this.#forceNextCompile = false;
+      const outcome = await this.#compiler.compile({ force });
+      if (outcome.pdf !== null) {
+        this.#lastGoodPdf = outcome.pdf;
+      }
+      this.#publishCompileState({
+        status: outcome.status,
+        rootFile: outcome.rootFile,
+        durationMs: Math.round(outcome.durationMs),
+        message: outcome.message,
+        pdfVersion:
+          outcome.pdf === null ? this.#compileState.pdfVersion : this.#compileState.pdfVersion + 1,
+      });
+    } catch (error) {
+      this.#publishCompileState({
+        status: "failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  async #handleExternalChanges(paths: ReadonlySet<string>): Promise<void> {
+    if (this.#watcher === null) {
+      return;
+    }
+    if (paths.has(SETTINGS_FILE_NAME)) {
+      this.#settings = await readProjectSettings(this.root);
+    }
+    const tree = await readProjectTree(this.root);
+    if (JSON.stringify(tree) !== JSON.stringify(this.#tree)) {
+      this.#tree = tree;
+      this.events.treeChanged(tree);
+    }
+    for (const relativePath of paths) {
+      const known = this.#knownFiles.get(relativePath);
+      if (known === undefined) {
+        continue;
+      }
+      const text = await this.#readTextOrNull(relativePath);
+      if (text === null) {
+        this.#knownFiles.delete(relativePath);
+        continue;
+      }
+      if (hashOf(text) !== known.hash) {
+        this.events.fileChanged(relativePath);
+      }
+    }
+  }
+}

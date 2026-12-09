@@ -1,0 +1,84 @@
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import {
+  bracketMatching,
+  HighlightStyle,
+  indentOnInput,
+  StreamLanguage,
+  syntaxHighlighting,
+} from "@codemirror/language";
+import { stex } from "@codemirror/legacy-modes/mode/stex";
+import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
+import { Annotation, EditorState, type Extension } from "@codemirror/state";
+import {
+  drawSelection,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
+import { tags } from "@lezer/highlight";
+
+export const externalReload = Annotation.define<boolean>();
+
+const latexHighlight = HighlightStyle.define([
+  { tag: tags.tagName, color: "#8ab4f8" },
+  { tag: tags.keyword, color: "#c58af9" },
+  { tag: tags.bracket, color: "#9aa0a6" },
+  { tag: tags.atom, color: "#f28b82" },
+  { tag: tags.number, color: "#fdd663" },
+  { tag: tags.string, color: "#81c995" },
+  { tag: tags.comment, color: "#6b6b73", fontStyle: "italic" },
+  { tag: tags.variableName, color: "#fcad70" },
+]);
+
+const darkTheme = EditorView.theme(
+  {
+    "&": { height: "100%", backgroundColor: "#161618", color: "#e6e6e8" },
+    ".cm-scroller": {
+      fontFamily: '"SF Mono", Menlo, Consolas, monospace',
+      fontSize: "13px",
+      lineHeight: "1.6",
+    },
+    ".cm-content": { caretColor: "#e6e6e8" },
+    ".cm-gutters": { backgroundColor: "#161618", color: "#55555c", border: "none" },
+    ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "#1d1d20" },
+    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
+      backgroundColor: "#2f3a4f !important",
+    },
+    ".cm-matchingBracket": { backgroundColor: "#2f3a4f", outline: "none" },
+  },
+  { dark: true },
+);
+
+export function latexExtensions(onDocChanged: (state: EditorState) => void): Extension[] {
+  return [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightSpecialChars(),
+    history(),
+    drawSelection(),
+    indentOnInput(),
+    bracketMatching(),
+    highlightActiveLine(),
+    highlightSelectionMatches(),
+    EditorView.lineWrapping,
+    StreamLanguage.define(stex),
+    syntaxHighlighting(latexHighlight),
+    darkTheme,
+    keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+    EditorView.updateListener.of((update) => {
+      if (
+        update.docChanged &&
+        !update.transactions.some((transaction) => transaction.annotation(externalReload))
+      ) {
+        onDocChanged(update.state);
+      }
+    }),
+  ];
+}
+
+export function createLatexState(text: string, onDocChanged: (state: EditorState) => void) {
+  return EditorState.create({ doc: text, extensions: latexExtensions(onDocChanged) });
+}
