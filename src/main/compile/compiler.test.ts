@@ -6,7 +6,24 @@ import { DEFAULT_SETTINGS } from "../project/settings";
 import { listDirectories, listFiles, readProjectTree } from "../project/tree";
 import { locateTexInstall } from "../tex/locate";
 import { makeProject } from "../test-support";
-import { Compiler, firstErrorMessage, hasWarnings, latexmkSummary } from "./compiler";
+import {
+  Compiler,
+  firstErrorMessage,
+  hasWarnings,
+  latexmkSummary,
+  shellEscapeSetting,
+} from "./compiler";
+
+describe("shellEscapeSetting", () => {
+  it("keeps a disabled system setting disabled and restricts everything else", () => {
+    expect(shellEscapeSetting("f")).toBe("f");
+    expect(shellEscapeSetting("0")).toBe("f");
+    expect(shellEscapeSetting("p")).toBe("p");
+    expect(shellEscapeSetting("t")).toBe("p");
+    expect(shellEscapeSetting("garbage")).toBe("p");
+    expect(shellEscapeSetting(null)).toBe("p");
+  });
+});
 
 describe("log helpers", () => {
   it("finds the first file:line error, then a bare TeX error", () => {
@@ -38,18 +55,22 @@ const tex = await locateTexInstall({
   home: homedir(),
 });
 
-async function compilerFor(files: Record<string, string>) {
+async function compilerFor(
+  files: Record<string, string>,
+  overrides: Partial<ConstructorParameters<typeof Compiler>[0]> = {},
+) {
   const root = await makeProject(files);
   const tree = await readProjectTree(root);
   const compiler = new Compiler({
     root,
-    tex,
+    tex: () => tex,
     settings: () => DEFAULT_SETTINGS,
     activeFile: () => null,
     texFiles: () => listFiles(tree).filter((file) => file.endsWith(".tex")),
     directories: () => listDirectories(tree),
     readText: (path) => Promise.resolve(files[path] ?? null),
     timeoutMs: 60_000,
+    ...overrides,
   });
   return { root, compiler };
 }
@@ -104,6 +125,44 @@ describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
       line: 3,
       message: "Undefined control sequence.",
     });
+  }, 60_000);
+
+  const missingPackageDocument = {
+    "main.tex":
+      "\\documentclass{article}\n\\usepackage{zzznotapackage}\n\\begin{document}x\\end{document}\n",
+  };
+
+  it("tells system TeX users which tlmgr command installs a missing package", async () => {
+    const { compiler } = await compilerFor(missingPackageDocument, {
+      packages: { find: () => Promise.resolve("zzzpkg"), install: () => Promise.resolve(true) },
+    });
+    const outcome = await compiler.compile();
+    expect(outcome.status).toBe("failed");
+    expect(outcome.message).toBe(
+      "zzznotapackage.sty is missing. Install it with: tlmgr install zzzpkg (may need administrator rights).",
+    );
+  }, 60_000);
+
+  it("installs a missing package on the managed TeX and reports a failed install", async () => {
+    const installed: string[] = [];
+    const { compiler } = await compilerFor(missingPackageDocument, {
+      tex: () => (tex === null ? null : { ...tex, managed: true }),
+      packages: {
+        find: () => Promise.resolve("zzzpkg"),
+        install: (_tex, name) => {
+          installed.push(name);
+          return Promise.resolve(false);
+        },
+      },
+    });
+    const progress: string[] = [];
+    const outcome = await compiler.compile({
+      force: false,
+      onProgress: (message) => progress.push(message),
+    });
+    expect(installed).toEqual(["zzzpkg"]);
+    expect(progress).toContain("Installing zzzpkg");
+    expect(outcome.message).toMatch(/could not be installed/);
   }, 60_000);
 
   it("fails clearly when no file declares \\documentclass", async () => {

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
 import { Sidebar } from "./components/Sidebar";
+import { TexSetup } from "./components/TexSetup";
 import { PreviewPane } from "./components/PreviewPane";
 import { Toolbar } from "./components/Toolbar";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
@@ -46,6 +47,7 @@ export function App() {
         <PreviewPane />
       </main>
       <BottomPanel />
+      <TexSetup />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type { Problem } from "../../shared/api";
 import type { ProjectSettings } from "../project/settings";
 import { readTexVariable } from "../tex/installed-packages";
 import { texSearchPath, type TexInstall } from "../tex/locate";
+import { findMissingFile } from "../tex/tlmgr";
 import { buildLatexmkArgs, chooseEngine } from "./latexmk-args";
 import { parseLog, parseToolOutput } from "./log-parser";
 import { parseMagicComments } from "./magic-comments";
@@ -25,13 +26,14 @@ export interface CompileOutcome {
 
 export interface CompilerSources {
   readonly root: string;
-  readonly tex: TexInstall | null;
+  readonly tex: () => TexInstall | null;
   readonly settings: () => ProjectSettings;
   readonly activeFile: () => string | null;
   readonly texFiles: () => readonly string[];
   readonly directories: () => readonly string[];
   readonly readText: (relativePath: string) => Promise<string | null>;
   readonly timeoutMs?: number;
+  readonly packages?: PackageResolver;
 }
 
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
@@ -42,13 +44,18 @@ export const TEX_ENVIRONMENT: Readonly<Record<string, string>> = {
   openout_any: "p",
 };
 
-const FULL_SHELL_ESCAPE = new Set(["t", "y", "1"]);
+export function shellEscapeSetting(systemValue: string | null): "f" | "p" {
+  return systemValue !== null && /^[fn0]/i.test(systemValue.trim()) ? "f" : "p";
+}
 
-export async function texEnvironmentFor(install: TexInstall): Promise<Record<string, string>> {
-  const shellEscape = (await readTexVariable(install, "shell_escape"))?.toLowerCase() ?? "";
-  return FULL_SHELL_ESCAPE.has(shellEscape)
-    ? { ...TEX_ENVIRONMENT, shell_escape: "p" }
-    : { ...TEX_ENVIRONMENT };
+export async function texEnvironmentFor(
+  install: TexInstall,
+): Promise<{ readonly env: Record<string, string>; readonly cacheable: boolean }> {
+  const systemValue = await readTexVariable(install, "shell_escape");
+  return {
+    env: { ...TEX_ENVIRONMENT, shell_escape: shellEscapeSetting(systemValue) },
+    cacheable: systemValue !== null,
+  };
 }
 const WARNING_PATTERN = /(?:LaTeX|Package \S+) Warning:|Overfull \\[hv]box/;
 const FILE_LINE_ERROR = /^(?:\.\/)?[^\s:][^:\n]*:\d+: .+$/m;
@@ -99,9 +106,19 @@ async function ensureRealDirectory(path: string): Promise<void> {
   await mkdir(path);
 }
 
+export interface CompileOptions {
+  readonly force: boolean;
+  readonly onProgress?: (message: string) => void;
+}
+
+export interface PackageResolver {
+  readonly find: (tex: TexInstall, file: string) => Promise<string | null>;
+  readonly install: (tex: TexInstall, name: string) => Promise<boolean>;
+}
+
 export class Compiler {
   #lastRunSucceeded = false;
-  #environment: Promise<Record<string, string>> | null = null;
+  #environment: { readonly latexmk: string; readonly env: Record<string, string> } | null = null;
 
   constructor(private readonly sources: CompilerSources) {}
 
@@ -109,7 +126,7 @@ export class Compiler {
     return join(this.sources.root, BUILD_DIR_NAME);
   }
 
-  async compile(options: { readonly force: boolean } = { force: false }): Promise<CompileOutcome> {
+  async compile(options: CompileOptions = { force: false }): Promise<CompileOutcome> {
     const started = performance.now();
     const failed = (message: string, rootFile: string | null, log = ""): CompileOutcome => ({
       status: "failed",
@@ -121,10 +138,10 @@ export class Compiler {
       problems: [{ severity: "error", file: null, line: null, message }],
     });
 
-    const { tex } = this.sources;
+    const tex = this.sources.tex();
     if (tex === null) {
       return failed(
-        "latexmk was not found. Install TeX Live or MacTeX and reopen the project.",
+        "No TeX installation is available. Install TinyTeX or choose a TeX folder.",
         null,
       );
     }
@@ -145,14 +162,18 @@ export class Compiler {
 
     await this.#prepareBuildDir();
     const engine = chooseEngine(parseMagicComments(rootSource).program, settings.engine);
-    const args = [
-      ...(options.force ? ["-g"] : []),
-      ...buildLatexmkArgs(rootFile, engine, BUILD_DIR_NAME),
-    ];
-    this.#environment ??= texEnvironmentFor(tex);
-    const env = await this.#environment;
-    const run = () =>
-      runProcess({
+    const baseArgs = buildLatexmkArgs(rootFile, engine, BUILD_DIR_NAME);
+    let env = this.#environment?.latexmk === tex.latexmk ? this.#environment.env : null;
+    if (env === null) {
+      const resolved = await texEnvironmentFor(tex);
+      env = resolved.env;
+      if (resolved.cacheable) {
+        this.#environment = { latexmk: tex.latexmk, env };
+      }
+    }
+    const runWith = (force: boolean) => {
+      const args = force ? ["-g", ...baseArgs] : baseArgs;
+      return runProcess({
         command: tex.perl ?? tex.latexmk,
         args: tex.perl === null ? args : [tex.latexmk, ...args],
         cwd: this.sources.root,
@@ -160,13 +181,57 @@ export class Compiler {
         env,
         timeoutMs: this.sources.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       });
+    };
 
-    let result = await run();
+    let result = await runWith(options.force);
     if (result.exitCode !== 0 && !result.timedOut && this.#lastRunSucceeded) {
       await removeAuxFiles(this.buildDir);
-      result = await run();
+      result = await runWith(options.force);
     }
-    return this.#outcome(rootFile, result, started);
+    const outcome = await this.#outcome(rootFile, result, started);
+    return this.#resolveMissingPackage(outcome, tex, options, async () =>
+      this.#outcome(rootFile, await runWith(true), started),
+    );
+  }
+
+  async #resolveMissingPackage(
+    outcome: CompileOutcome,
+    tex: TexInstall,
+    options: CompileOptions,
+    rerun: () => Promise<CompileOutcome>,
+  ): Promise<CompileOutcome> {
+    const missingFile = outcome.status === "failed" ? findMissingFile(outcome.log) : null;
+    const packages = this.sources.packages;
+    if (missingFile === null || packages === undefined) {
+      return outcome;
+    }
+    options.onProgress?.(`Looking up the package that provides ${missingFile}`);
+    const packageName = await packages.find(tex, missingFile);
+    const addProblem = (message: string): CompileOutcome => ({
+      ...outcome,
+      message,
+      problems: [{ severity: "error", file: null, line: null, message }, ...outcome.problems],
+    });
+    if (packageName === null) {
+      return addProblem(
+        tex.managed
+          ? `${missingFile} is missing and no package providing it was found. Check the network connection.`
+          : `${missingFile} is missing. Install the package that provides it with your TeX distribution.`,
+      );
+    }
+    if (!tex.managed) {
+      return addProblem(
+        `${missingFile} is missing. Install it with: tlmgr install ${packageName} (may need administrator rights).`,
+      );
+    }
+    options.onProgress?.(`Installing ${packageName}`);
+    if (!(await packages.install(tex, packageName))) {
+      return addProblem(
+        `Package ${packageName} (provides ${missingFile}) could not be installed. Check the network connection.`,
+      );
+    }
+    options.onProgress?.(`Installed ${packageName}, compiling again`);
+    return rerun();
   }
 
   async #prepareBuildDir(): Promise<void> {

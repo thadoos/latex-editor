@@ -7,6 +7,7 @@ import type {
   LatexAppApi,
   ProjectIndexData,
   ProjectInfo,
+  TexStatus,
 } from "../../../shared/api";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
@@ -43,6 +44,7 @@ export interface WorkspaceSnapshot {
   readonly autoCompile: boolean;
   readonly error: string | null;
   readonly index: ProjectIndexData | null;
+  readonly tex: TexStatus | null;
 }
 
 const INITIAL_COMPILE_STATE: CompileState = {
@@ -65,6 +67,7 @@ export class Workspace {
     autoCompile: true,
     error: null,
     index: null,
+    tex: null,
   };
   #indexTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #listeners = new Set<() => void>();
@@ -89,6 +92,14 @@ export class Workspace {
     });
     api.onFileChanged((path) => {
       void this.#handleExternalChange(path);
+    });
+    api.onTexStatus((tex) => {
+      this.#setTexStatus(tex);
+    });
+    void api.getTexStatus().then((tex) => {
+      if (this.#snapshot.tex === null) {
+        this.#setTexStatus(tex);
+      }
     });
   }
 
@@ -287,6 +298,14 @@ export class Workspace {
     }
     this.#savedText.set(path, text);
     this.#setDirty(path, false);
+  }
+
+  #setTexStatus(tex: TexStatus): void {
+    const becameReady = tex.state === "ready" && this.#snapshot.tex?.state !== "ready";
+    this.#update({ tex });
+    if (becameReady && this.#snapshot.project !== null) {
+      this.api.requestCompile({ force: true });
+    }
   }
 
   #scheduleIndexRefresh(): void {

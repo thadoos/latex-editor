@@ -1,0 +1,78 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { makeProject } from "../test-support";
+import {
+  AppSettingsStore,
+  DEFAULT_APP_SETTINGS,
+  parseAppSettings,
+  sanitiseSettingsPatch,
+} from "./app-settings";
+
+describe("parseAppSettings", () => {
+  it("keeps valid values and replaces invalid ones with defaults", () => {
+    const parsed = parseAppSettings(
+      JSON.stringify({
+        texSource: "custom",
+        customTexPath: "/opt/tex/bin",
+        theme: "neon",
+        updateChannel: "beta",
+        recentProjects: ["/a", 3, "/b"],
+        projectLayouts: {
+          "/a": {
+            sidebarWidth: 9999,
+            editorFraction: 0.3,
+            viewMode: "preview",
+            openPaths: ["main.tex", 1],
+          },
+          "/b": "broken",
+        },
+      }),
+    );
+    expect(parsed).toEqual({
+      texSource: "custom",
+      customTexPath: "/opt/tex/bin",
+      theme: "system",
+      updateChannel: "beta",
+      recentProjects: ["/a", "/b"],
+      projectLayouts: {
+        "/a": {
+          sidebarWidth: 480,
+          editorFraction: 0.3,
+          viewMode: "preview",
+          openPaths: ["main.tex"],
+          activePath: null,
+        },
+      },
+    });
+  });
+
+  it("falls back to defaults for unreadable JSON", () => {
+    expect(parseAppSettings("{")).toEqual(DEFAULT_APP_SETTINGS);
+  });
+});
+
+describe("sanitiseSettingsPatch", () => {
+  it("returns only known keys with validated values", () => {
+    expect(sanitiseSettingsPatch({ theme: "light", texSource: "bogus", evil: true })).toEqual({
+      theme: "light",
+      texSource: "auto",
+    });
+    expect(sanitiseSettingsPatch(null)).toEqual({});
+  });
+});
+
+describe("AppSettingsStore", () => {
+  it("persists updates and keeps recent projects unique and newest first", async () => {
+    const dir = await makeProject({});
+    const path = join(dir, "nested", "settings.json");
+    const store = new AppSettingsStore(path);
+    await store.load();
+    await store.addRecentProject("/a");
+    await store.addRecentProject("/b");
+    await store.addRecentProject("/a");
+    expect(store.current.recentProjects).toEqual(["/a", "/b"]);
+    const reloaded = parseAppSettings(await readFile(path, "utf8"));
+    expect(reloaded.recentProjects).toEqual(["/a", "/b"]);
+  });
+});

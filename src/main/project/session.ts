@@ -5,6 +5,7 @@ import { Compiler } from "../compile/compiler";
 import { CompileScheduler } from "../compile/scheduler";
 import { listInstalledPackages } from "../tex/installed-packages";
 import type { TexInstall } from "../tex/locate";
+import { findPackageForFile, installPackage } from "../tex/tlmgr";
 import { SETTINGS_FILE_NAME } from "./ignore";
 import { resolveRealProjectPath } from "./paths";
 import { buildProjectIndex } from "./project-index";
@@ -57,7 +58,7 @@ export class ProjectSession {
 
   private constructor(
     readonly root: string,
-    private readonly tex: TexInstall | null,
+    private readonly tex: () => TexInstall | null,
     private readonly events: SessionEvents,
   ) {
     this.#compiler = new Compiler({
@@ -68,13 +69,14 @@ export class ProjectSession {
       texFiles: () => listFiles(this.#tree).filter((file) => file.endsWith(".tex")),
       directories: () => listDirectories(this.#tree),
       readText: (relativePath) => this.#readTextOrNull(relativePath),
+      packages: { find: findPackageForFile, install: installPackage },
     });
     this.#scheduler = new CompileScheduler(() => this.#runCompile());
   }
 
   static async open(
     root: string,
-    tex: TexInstall | null,
+    tex: () => TexInstall | null,
     events: SessionEvents,
   ): Promise<ProjectSession> {
     const session = new ProjectSession(root, tex, events);
@@ -119,8 +121,8 @@ export class ProjectSession {
   }
 
   async readIndex(): Promise<ProjectIndexData> {
-    this.#installedPackages ??=
-      this.tex === null ? Promise.resolve([]) : listInstalledPackages(this.tex);
+    const tex = this.tex();
+    this.#installedPackages ??= tex === null ? Promise.resolve([]) : listInstalledPackages(tex);
     const [index, installedPackages] = await Promise.all([
       buildProjectIndex({
         files: listFiles(this.#tree),
@@ -164,7 +166,12 @@ export class ProjectSession {
     try {
       const force = this.#forceNextCompile;
       this.#forceNextCompile = false;
-      const outcome = await this.#compiler.compile({ force });
+      const outcome = await this.#compiler.compile({
+        force,
+        onProgress: (message) => {
+          this.#publishCompileState({ status: "compiling", message });
+        },
+      });
       if (outcome.pdf !== null) {
         this.#lastGoodPdf = outcome.pdf;
       }

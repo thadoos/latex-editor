@@ -6,6 +6,7 @@ export interface TexInstall {
   readonly latexmk: string;
   readonly binDir: string;
   readonly perl: string | null;
+  readonly managed: boolean;
 }
 
 export interface LocateEnvironment {
@@ -118,10 +119,31 @@ export async function locateTexInstall(
         environment.platform === "win32"
           ? null
           : await findWorkingPerl(binDirs, environment, probe);
-      return { latexmk, binDir, perl };
+      return { latexmk, binDir, perl, managed: false };
     }
   }
   return null;
+}
+
+export async function texInstallFromBinDir(
+  binDir: string,
+  environment: LocateEnvironment,
+  managed: boolean,
+  probe: ProgramProbe = probePerl,
+): Promise<TexInstall | null> {
+  const latexmk = join(binDir, environment.platform === "win32" ? "latexmk.exe" : "latexmk");
+  if (!(await isExecutable(latexmk))) {
+    return null;
+  }
+  const perl =
+    environment.platform === "win32"
+      ? null
+      : await findWorkingPerl(
+          [binDir, ...(await candidateBinDirs(environment))],
+          environment,
+          probe,
+        );
+  return { latexmk, binDir, perl, managed };
 }
 
 export function texSearchPath(install: TexInstall): string {

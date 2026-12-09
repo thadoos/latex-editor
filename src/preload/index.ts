@@ -1,11 +1,13 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import {
   IpcChannel,
+  type AppSettings,
   type CompileState,
   type FileNode,
   type LatexAppApi,
   type ProjectIndexData,
   type ProjectInfo,
+  type TexStatus,
   type Unsubscribe,
 } from "../shared/api";
 
@@ -21,7 +23,8 @@ function subscribe(channel: string, listener: (payload: unknown) => void): Unsub
 
 const api: LatexAppApi = {
   platform: process.platform,
-  openProject: () => ipcRenderer.invoke(IpcChannel.openProject) as Promise<ProjectInfo | null>,
+  openProject: (root) =>
+    ipcRenderer.invoke(IpcChannel.openProject, root) as Promise<ProjectInfo | null>,
   readFile: (path) => ipcRenderer.invoke(IpcChannel.readFile, path) as Promise<string>,
   writeFile: (path, content) =>
     ipcRenderer.invoke(IpcChannel.writeFile, path, content) as Promise<void>,
@@ -46,6 +49,18 @@ const api: LatexAppApi = {
     subscribe(IpcChannel.fileChanged, (payload) => {
       listener(payload as string);
     }),
+  getTexStatus: () => ipcRenderer.invoke(IpcChannel.getTexStatus) as Promise<TexStatus>,
+  installManagedTex: () => {
+    ipcRenderer.send(IpcChannel.installManagedTex);
+  },
+  chooseCustomTex: () => ipcRenderer.invoke(IpcChannel.chooseCustomTex) as Promise<void>,
+  onTexStatus: (listener) =>
+    subscribe(IpcChannel.texStatus, (payload) => {
+      listener(payload as TexStatus);
+    }),
+  getSettings: () => ipcRenderer.invoke(IpcChannel.getSettings) as Promise<AppSettings>,
+  updateSettings: (patch) =>
+    ipcRenderer.invoke(IpcChannel.updateSettings, patch) as Promise<AppSettings>,
 };
 
 contextBridge.exposeInMainWorld("latexApp", api);

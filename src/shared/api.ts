@@ -52,6 +52,43 @@ export interface ProjectIndexData {
   readonly installedPackages: readonly string[];
 }
 
+export type TexSource = "auto" | "managed" | "custom";
+export type ThemePreference = "system" | "dark" | "light";
+export type UpdateChannel = "stable" | "beta";
+export type ViewMode = "source" | "split" | "preview";
+
+export interface ProjectLayout {
+  readonly sidebarWidth: number;
+  readonly editorFraction: number;
+  readonly viewMode: ViewMode;
+  readonly openPaths: readonly string[];
+  readonly activePath: string | null;
+}
+
+export interface AppSettings {
+  readonly texSource: TexSource;
+  readonly customTexPath: string | null;
+  readonly theme: ThemePreference;
+  readonly updateChannel: UpdateChannel;
+  readonly recentProjects: readonly string[];
+  readonly projectLayouts: Readonly<Record<string, ProjectLayout>>;
+}
+
+export interface TexInstallProgress {
+  readonly phase: "downloading" | "extracting" | "packages" | "warming" | "done" | "failed";
+  readonly message: string;
+  readonly fraction: number | null;
+}
+
+export interface TexStatus {
+  readonly state: "checking" | "ready" | "missing" | "installing";
+  readonly source: "custom" | "system" | "managed" | null;
+  readonly description: string | null;
+  readonly progress: TexInstallProgress | null;
+  readonly error: string | null;
+  readonly managedInstallSupported: boolean;
+}
+
 export type CompileStatus = "idle" | "compiling" | "success" | "warnings" | "failed";
 
 export interface CompileState {
@@ -67,7 +104,7 @@ export type Unsubscribe = () => void;
 
 export interface LatexAppApi {
   readonly platform: string;
-  openProject(): Promise<ProjectInfo | null>;
+  openProject(root?: string): Promise<ProjectInfo | null>;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;
   setActiveFile(path: string | null): void;
@@ -78,6 +115,12 @@ export interface LatexAppApi {
   onCompileState(listener: (state: CompileState) => void): Unsubscribe;
   onTreeChanged(listener: (tree: readonly FileNode[]) => void): Unsubscribe;
   onFileChanged(listener: (path: string) => void): Unsubscribe;
+  getTexStatus(): Promise<TexStatus>;
+  installManagedTex(): void;
+  chooseCustomTex(): Promise<void>;
+  onTexStatus(listener: (status: TexStatus) => void): Unsubscribe;
+  getSettings(): Promise<AppSettings>;
+  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
 }
 
 export const IpcChannel = {
@@ -92,4 +135,10 @@ export const IpcChannel = {
   compileState: "compile:state",
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",
+  texStatus: "tex:status",
+  getTexStatus: "tex:get-status",
+  installManagedTex: "tex:install-managed",
+  chooseCustomTex: "tex:choose-custom",
+  getSettings: "settings:get",
+  updateSettings: "settings:update",
 } as const;

@@ -1,10 +1,14 @@
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, session, type WebContents } from "electron";
 import { APP_ORIGIN } from "./app-path";
 import { handleAppProtocol, registerAppScheme } from "./app-protocol";
 import { buildContentSecurityPolicy } from "./csp";
-import { registerIpc } from "./ipc";
+import { registerIpc, type IpcHandle } from "./ipc";
 import { hasSameOrigin } from "./navigation";
+import { AppSettingsStore } from "./settings/app-settings";
+import { TexManager } from "./tex/tex-manager";
+import { IpcChannel } from "../shared/api";
 
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
 const rendererUrl = devServerUrl ?? `${APP_ORIGIN}/index.html`;
@@ -65,8 +69,21 @@ app.on("window-all-closed", () => {
   }
 });
 
-void app.whenReady().then(() => {
-  registerIpc(isTrustedSender);
+void app.whenReady().then(async () => {
+  const settings = new AppSettingsStore(join(app.getPath("userData"), "settings.json"));
+  await settings.load();
+  let ipc: IpcHandle | null = null;
+  const texManager = new TexManager({
+    installRoot: join(app.getPath("userData"), "tex"),
+    environment: { platform: process.platform, pathVariable: process.env.PATH, home: homedir() },
+    arch: process.arch,
+    settings: () => settings.current,
+    onStatus: (status) => {
+      ipc?.broadcast(IpcChannel.texStatus, status);
+    },
+  });
+  ipc = registerIpc({ isTrustedSender, texManager, settings });
+  void texManager.resolve();
   if (devServerUrl === undefined) {
     handleAppProtocol(join(import.meta.dirname, "../renderer"));
   } else {

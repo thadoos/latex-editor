@@ -1,0 +1,135 @@
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import type { AppSettings, ProjectLayout } from "../../shared/api";
+import { writeFileAtomic } from "../project/text-files";
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  texSource: "auto",
+  customTexPath: null,
+  theme: "system",
+  updateChannel: "stable",
+  recentProjects: [],
+  projectLayouts: {},
+};
+
+const TEX_SOURCES = new Set(["auto", "managed", "custom"]);
+const THEMES = new Set(["system", "dark", "light"]);
+const CHANNELS = new Set(["stable", "beta"]);
+const VIEW_MODES = new Set(["source", "split", "preview"]);
+const MAX_RECENT = 10;
+
+function pick<T extends string>(value: unknown, allowed: ReadonlySet<string>, fallback: T): T {
+  return typeof value === "string" && allowed.has(value) ? (value as T) : fallback;
+}
+
+function parseLayout(value: unknown): ProjectLayout | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const number = (key: string, fallback: number) => {
+    const raw = record[key];
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : fallback;
+  };
+  return {
+    sidebarWidth: Math.min(Math.max(number("sidebarWidth", 220), 140), 480),
+    editorFraction: Math.min(Math.max(number("editorFraction", 0.5), 0.15), 0.85),
+    viewMode: pick(record.viewMode, VIEW_MODES, "split"),
+    openPaths: Array.isArray(record.openPaths)
+      ? record.openPaths.filter((path): path is string => typeof path === "string").slice(0, 30)
+      : [],
+    activePath: typeof record.activePath === "string" ? record.activePath : null,
+  };
+}
+
+export function parseAppSettings(json: string): AppSettings {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return DEFAULT_APP_SETTINGS;
+  }
+  if (typeof raw !== "object" || raw === null) {
+    return DEFAULT_APP_SETTINGS;
+  }
+  const record = raw as Record<string, unknown>;
+  const layouts: Record<string, ProjectLayout> = {};
+  if (typeof record.projectLayouts === "object" && record.projectLayouts !== null) {
+    for (const [path, layout] of Object.entries(record.projectLayouts)) {
+      const parsed = parseLayout(layout);
+      if (parsed !== null) {
+        layouts[path] = parsed;
+      }
+    }
+  }
+  return {
+    texSource: pick(record.texSource, TEX_SOURCES, DEFAULT_APP_SETTINGS.texSource),
+    customTexPath:
+      typeof record.customTexPath === "string" && record.customTexPath !== ""
+        ? record.customTexPath
+        : null,
+    theme: pick(record.theme, THEMES, DEFAULT_APP_SETTINGS.theme),
+    updateChannel: pick(record.updateChannel, CHANNELS, DEFAULT_APP_SETTINGS.updateChannel),
+    recentProjects: Array.isArray(record.recentProjects)
+      ? record.recentProjects
+          .filter((path): path is string => typeof path === "string")
+          .slice(0, MAX_RECENT)
+      : [],
+    projectLayouts: layouts,
+  };
+}
+
+export function sanitiseSettingsPatch(patch: unknown): Partial<AppSettings> {
+  if (typeof patch !== "object" || patch === null) {
+    return {};
+  }
+  const merged = parseAppSettings(JSON.stringify({ ...DEFAULT_APP_SETTINGS, ...patch }));
+  const keys = Object.keys(patch).filter(
+    (key) => key in DEFAULT_APP_SETTINGS,
+  ) as (keyof AppSettings)[];
+  return Object.fromEntries(keys.map((key) => [key, merged[key]]));
+}
+
+export class AppSettingsStore {
+  #settings: AppSettings = DEFAULT_APP_SETTINGS;
+  #writes: Promise<void> = Promise.resolve();
+
+  constructor(private readonly path: string) {}
+
+  async load(): Promise<AppSettings> {
+    try {
+      this.#settings = parseAppSettings(await readFile(this.path, "utf8"));
+    } catch {
+      this.#settings = DEFAULT_APP_SETTINGS;
+    }
+    return this.#settings;
+  }
+
+  get current(): AppSettings {
+    return this.#settings;
+  }
+
+  update(patch: Partial<AppSettings>): Promise<AppSettings> {
+    this.#settings = { ...this.#settings, ...patch };
+    const snapshot = JSON.stringify(this.#settings, null, 2);
+    this.#writes = this.#writes
+      .then(async () => {
+        await mkdir(dirname(this.path), { recursive: true });
+        await writeFileAtomic(this.path, Buffer.from(snapshot));
+      })
+      .catch(() => undefined);
+    return this.#writes.then(() => this.#settings);
+  }
+
+  addRecentProject(root: string): Promise<AppSettings> {
+    const recentProjects = [
+      root,
+      ...this.#settings.recentProjects.filter((path) => path !== root),
+    ].slice(0, MAX_RECENT);
+    return this.update({ recentProjects });
+  }
+
+  saveLayout(root: string, layout: ProjectLayout): Promise<AppSettings> {
+    return this.update({ projectLayouts: { ...this.#settings.projectLayouts, [root]: layout } });
+  }
+}

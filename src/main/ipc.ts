@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import {
   BrowserWindow,
   dialog,
@@ -6,9 +5,10 @@ import {
   type IpcMainInvokeEvent,
   type WebContents,
 } from "electron";
-import { IpcChannel } from "../shared/api";
+import { IpcChannel, type ProjectInfo } from "../shared/api";
 import { ProjectSession } from "./project/session";
-import { locateTexInstall } from "./tex/locate";
+import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
+import type { TexManager } from "./tex/tex-manager";
 
 function requireString(value: unknown, name: string): string {
   if (typeof value !== "string") {
@@ -17,8 +17,26 @@ function requireString(value: unknown, name: string): string {
   return value;
 }
 
-export function registerIpc(isTrustedSender: (contents: WebContents) => boolean): void {
+export interface IpcDependencies {
+  readonly isTrustedSender: (contents: WebContents) => boolean;
+  readonly texManager: TexManager;
+  readonly settings: AppSettingsStore;
+}
+
+export interface IpcHandle {
+  readonly broadcast: (channel: string, payload: unknown) => void;
+}
+
+export function registerIpc({ isTrustedSender, texManager, settings }: IpcDependencies): IpcHandle {
   let session: ProjectSession | null = null;
+
+  const broadcast = (channel: string, payload: unknown) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.webContents.isDestroyed()) {
+        window.webContents.send(channel, payload);
+      }
+    }
+  };
 
   const requireSession = (): ProjectSession => {
     if (session === null) {
@@ -47,41 +65,42 @@ export function registerIpc(isTrustedSender: (contents: WebContents) => boolean)
     });
   };
 
-  handle(IpcChannel.openProject, async (event) => {
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const options = { properties: ["openDirectory" as const] };
+  const openSession = async (root: string): Promise<ProjectInfo> => {
+    session?.close();
+    session = await ProjectSession.open(root, () => texManager.install, {
+      compileState: (state) => {
+        broadcast(IpcChannel.compileState, state);
+      },
+      treeChanged: (tree) => {
+        broadcast(IpcChannel.treeChanged, tree);
+      },
+      fileChanged: (path) => {
+        broadcast(IpcChannel.fileChanged, path);
+      },
+    });
+    await settings.addRecentProject(root);
+    return session.info();
+  };
+
+  const chooseDirectory = async (sender: WebContents, title: string): Promise<string | null> => {
+    const window = BrowserWindow.fromWebContents(sender);
+    const options = { title, properties: ["openDirectory" as const, "createDirectory" as const] };
     const result =
       window === null
         ? await dialog.showOpenDialog(options)
         : await dialog.showOpenDialog(window, options);
-    const root = result.filePaths[0];
-    if (result.canceled || root === undefined) {
-      return null;
-    }
-    const tex = await locateTexInstall({
-      platform: process.platform,
-      pathVariable: process.env.PATH,
-      home: homedir(),
-    });
-    const sender = event.sender;
-    const send = (channel: string, payload: unknown) => {
-      if (!sender.isDestroyed()) {
-        sender.send(channel, payload);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  };
+
+  handle(IpcChannel.openProject, async (event, requestedRoot) => {
+    if (typeof requestedRoot === "string") {
+      if (!settings.current.recentProjects.includes(requestedRoot)) {
+        throw new Error("Only recent projects can be reopened directly");
       }
-    };
-    session?.close();
-    session = await ProjectSession.open(root, tex, {
-      compileState: (state) => {
-        send(IpcChannel.compileState, state);
-      },
-      treeChanged: (tree) => {
-        send(IpcChannel.treeChanged, tree);
-      },
-      fileChanged: (path) => {
-        send(IpcChannel.fileChanged, path);
-      },
-    });
-    return session.info();
+      return openSession(requestedRoot);
+    }
+    const root = await chooseDirectory(event.sender, "Open Project Folder");
+    return root === null ? null : openSession(root);
   });
 
   handle(IpcChannel.readFile, (_event, path) =>
@@ -98,6 +117,31 @@ export function registerIpc(isTrustedSender: (contents: WebContents) => boolean)
 
   handle(IpcChannel.readIndex, () => session?.readIndex() ?? null);
 
+  handle(IpcChannel.getTexStatus, () => texManager.status);
+
+  handle(IpcChannel.chooseCustomTex, async (event) => {
+    const binDir = await chooseDirectory(event.sender, "Choose the folder that contains latexmk");
+    if (binDir !== null) {
+      await settings.update({ texSource: "custom", customTexPath: binDir });
+      await texManager.resolve();
+    }
+  });
+
+  handle(IpcChannel.getSettings, () => settings.current);
+
+  handle(IpcChannel.updateSettings, async (_event, patch) => {
+    const sanitised = sanitiseSettingsPatch(patch);
+    const updated = await settings.update(sanitised);
+    if ("texSource" in sanitised || "customTexPath" in sanitised) {
+      void texManager.resolve();
+    }
+    return updated;
+  });
+
+  on(IpcChannel.installManagedTex, () => {
+    void texManager.installManaged();
+  });
+
   on(IpcChannel.setActiveFile, (path) => {
     session?.setActiveFile(path === null ? null : requireString(path, "path"));
   });
@@ -105,4 +149,6 @@ export function registerIpc(isTrustedSender: (contents: WebContents) => boolean)
   on(IpcChannel.requestCompile, (force) => {
     session?.requestCompile(force === true);
   });
+
+  return { broadcast };
 }
