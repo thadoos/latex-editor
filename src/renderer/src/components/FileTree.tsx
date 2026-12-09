@@ -62,30 +62,23 @@ function TreeLevel({ nodes, depth, collapsed, onToggle }: TreeLevelProps) {
 }
 
 export function FileTree() {
-  const { tree, project } = useWorkspaceSnapshot();
+  const { tree } = useWorkspaceSnapshot();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
-  if (project === null) {
-    return <aside className="sidebar sidebar--empty">Open a folder to start.</aside>;
-  }
-
   return (
-    <aside className="sidebar">
-      <div className="sidebar__heading">Files</div>
-      <TreeLevel
-        nodes={tree}
-        depth={0}
-        collapsed={collapsed}
-        onToggle={(path) => {
-          setCollapsed((current) => {
-            const next = new Set(current);
-            if (!next.delete(path)) {
-              next.add(path);
-            }
-            return next;
-          });
-        }}
-      />
-    </aside>
+    <TreeLevel
+      nodes={tree}
+      depth={0}
+      collapsed={collapsed}
+      onToggle={(path) => {
+        setCollapsed((current) => {
+          const next = new Set(current);
+          if (!next.delete(path)) {
+            next.add(path);
+          }
+          return next;
+        });
+      }}
+    />
   );
 }

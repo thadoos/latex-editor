@@ -3,6 +3,7 @@ import { basename, join, posix } from "node:path";
 import { BUILD_DIR_NAME } from "../project/ignore";
 import type { Problem } from "../../shared/api";
 import type { ProjectSettings } from "../project/settings";
+import { readTexVariable } from "../tex/installed-packages";
 import { texSearchPath, type TexInstall } from "../tex/locate";
 import { buildLatexmkArgs, chooseEngine } from "./latexmk-args";
 import { parseLog, parseToolOutput } from "./log-parser";
@@ -38,9 +39,17 @@ export const TEX_ENVIRONMENT: Readonly<Record<string, string>> = {
   max_print_line: "100000",
   error_line: "254",
   half_error_line: "238",
-  shell_escape: "p",
   openout_any: "p",
 };
+
+const FULL_SHELL_ESCAPE = new Set(["t", "y", "1"]);
+
+export async function texEnvironmentFor(install: TexInstall): Promise<Record<string, string>> {
+  const shellEscape = (await readTexVariable(install, "shell_escape"))?.toLowerCase() ?? "";
+  return FULL_SHELL_ESCAPE.has(shellEscape)
+    ? { ...TEX_ENVIRONMENT, shell_escape: "p" }
+    : { ...TEX_ENVIRONMENT };
+}
 const WARNING_PATTERN = /(?:LaTeX|Package \S+) Warning:|Overfull \\[hv]box/;
 const FILE_LINE_ERROR = /^(?:\.\/)?[^\s:][^:\n]*:\d+: .+$/m;
 const TEX_ERROR = /^! .+$/m;
@@ -92,6 +101,7 @@ async function ensureRealDirectory(path: string): Promise<void> {
 
 export class Compiler {
   #lastRunSucceeded = false;
+  #environment: Promise<Record<string, string>> | null = null;
 
   constructor(private readonly sources: CompilerSources) {}
 
@@ -139,13 +149,15 @@ export class Compiler {
       ...(options.force ? ["-g"] : []),
       ...buildLatexmkArgs(rootFile, engine, BUILD_DIR_NAME),
     ];
+    this.#environment ??= texEnvironmentFor(tex);
+    const env = await this.#environment;
     const run = () =>
       runProcess({
         command: tex.perl ?? tex.latexmk,
         args: tex.perl === null ? args : [tex.latexmk, ...args],
         cwd: this.sources.root,
         extraPath: texSearchPath(tex),
-        env: TEX_ENVIRONMENT,
+        env,
         timeoutMs: this.sources.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       });
 

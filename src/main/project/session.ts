@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import type { CompileState, FileNode, ProjectInfo } from "../../shared/api";
+import type { CompileState, FileNode, ProjectIndexData, ProjectInfo } from "../../shared/api";
 import { Compiler } from "../compile/compiler";
 import { CompileScheduler } from "../compile/scheduler";
+import { listInstalledPackages } from "../tex/installed-packages";
 import type { TexInstall } from "../tex/locate";
 import { SETTINGS_FILE_NAME } from "./ignore";
 import { resolveRealProjectPath } from "./paths";
+import { buildProjectIndex } from "./project-index";
 import { DEFAULT_SETTINGS, readProjectSettings, type ProjectSettings } from "./settings";
 import {
   DEFAULT_TEXT_FORMAT,
@@ -49,12 +51,13 @@ export class ProjectSession {
     problems: [],
   };
   #lastLog = "";
+  #installedPackages: Promise<string[]> | null = null;
   readonly #compiler: Compiler;
   readonly #scheduler: CompileScheduler;
 
   private constructor(
     readonly root: string,
-    tex: TexInstall | null,
+    private readonly tex: TexInstall | null,
     private readonly events: SessionEvents,
   ) {
     this.#compiler = new Compiler({
@@ -113,6 +116,20 @@ export class ProjectSession {
   requestCompile(force = false): void {
     this.#forceNextCompile ||= force;
     void this.#scheduler.request();
+  }
+
+  async readIndex(): Promise<ProjectIndexData> {
+    this.#installedPackages ??=
+      this.tex === null ? Promise.resolve([]) : listInstalledPackages(this.tex);
+    const [index, installedPackages] = await Promise.all([
+      buildProjectIndex({
+        files: listFiles(this.#tree),
+        rootFile: this.#compileState.rootFile,
+        readText: (path) => this.#readTextOrNull(path),
+      }),
+      this.#installedPackages,
+    ]);
+    return { ...index, installedPackages };
   }
 
   get lastLog(): string {

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
-import { FileTree } from "./components/FileTree";
+import { Sidebar } from "./components/Sidebar";
 import { PreviewPane } from "./components/PreviewPane";
 import { Toolbar } from "./components/Toolbar";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
@@ -41,7 +41,7 @@ export function App() {
         </div>
       )}
       <main className="workspace">
-        <FileTree />
+        <Sidebar />
         <EditorPane />
         <PreviewPane />
       </main>

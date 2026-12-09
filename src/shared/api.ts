@@ -19,6 +19,39 @@ export interface Problem {
   readonly message: string;
 }
 
+export interface LabelEntry {
+  readonly name: string;
+  readonly file: string;
+  readonly line: number;
+}
+
+export interface BibEntry {
+  readonly key: string;
+  readonly type: string;
+  readonly title: string;
+  readonly author: string;
+  readonly year: string;
+  readonly file: string;
+}
+
+export interface OutlineEntry {
+  readonly level: number;
+  readonly title: string;
+  readonly file: string;
+  readonly line: number;
+}
+
+export interface ProjectIndexData {
+  readonly labels: readonly LabelEntry[];
+  readonly bibEntries: readonly BibEntry[];
+  readonly outline: readonly OutlineEntry[];
+  readonly commands: readonly string[];
+  readonly environments: readonly string[];
+  readonly packages: readonly string[];
+  readonly files: readonly string[];
+  readonly installedPackages: readonly string[];
+}
+
 export type CompileStatus = "idle" | "compiling" | "success" | "warnings" | "failed";
 
 export interface CompileState {
@@ -41,6 +74,7 @@ export interface LatexAppApi {
   requestCompile(options?: { readonly force: boolean }): void;
   readPdf(): Promise<Uint8Array | null>;
   readLog(): Promise<string>;
+  readIndex(): Promise<ProjectIndexData | null>;
   onCompileState(listener: (state: CompileState) => void): Unsubscribe;
   onTreeChanged(listener: (tree: readonly FileNode[]) => void): Unsubscribe;
   onFileChanged(listener: (path: string) => void): Unsubscribe;
@@ -54,6 +88,7 @@ export const IpcChannel = {
   requestCompile: "compile:request",
   readPdf: "compile:read-pdf",
   readLog: "compile:read-log",
+  readIndex: "project:read-index",
   compileState: "compile:state",
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",

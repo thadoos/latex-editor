@@ -4,6 +4,7 @@ import {
   type CompileState,
   type FileNode,
   type LatexAppApi,
+  type ProjectIndexData,
   type ProjectInfo,
   type Unsubscribe,
 } from "../shared/api";
@@ -32,6 +33,7 @@ const api: LatexAppApi = {
   },
   readPdf: () => ipcRenderer.invoke(IpcChannel.readPdf) as Promise<Uint8Array | null>,
   readLog: () => ipcRenderer.invoke(IpcChannel.readLog) as Promise<string>,
+  readIndex: () => ipcRenderer.invoke(IpcChannel.readIndex) as Promise<ProjectIndexData | null>,
   onCompileState: (listener) =>
     subscribe(IpcChannel.compileState, (payload) => {
       listener(payload as CompileState);

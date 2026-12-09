@@ -1,3 +1,4 @@
+import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import {
   bracketMatching,
@@ -20,6 +21,7 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { latexCompletionSource, type IndexGetter } from "./completions";
 
 export const externalReload = Annotation.define<boolean>();
 
@@ -50,13 +52,22 @@ const darkTheme = EditorView.theme(
     },
     ".cm-matchingBracket": { backgroundColor: "#2f3a4f", outline: "none" },
     ".cm-tooltip": { backgroundColor: "#1f1f23", border: "1px solid #2a2a2e", color: "#e6e6e8" },
+    ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+      backgroundColor: "#2f3a4f",
+      color: "#e6e6e8",
+    },
+    ".cm-completionDetail": { color: "#8b8b93", fontStyle: "normal", marginLeft: "8px" },
+    ".cm-completionInfo": { maxWidth: "360px" },
     ".cm-diagnostic-error": { borderLeft: "3px solid #f28b82" },
     ".cm-diagnostic-warning": { borderLeft: "3px solid #fdd663" },
   },
   { dark: true },
 );
 
-export function latexExtensions(onDocChanged: (state: EditorState) => void): Extension[] {
+export function latexExtensions(
+  onDocChanged: (state: EditorState) => void,
+  getIndex: IndexGetter,
+): Extension[] {
   return [
     lineNumbers(),
     lintGutter(),
@@ -72,7 +83,14 @@ export function latexExtensions(onDocChanged: (state: EditorState) => void): Ext
     StreamLanguage.define(stex),
     syntaxHighlighting(latexHighlight),
     darkTheme,
-    keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+    autocompletion({ override: [latexCompletionSource(getIndex)], activateOnTyping: true }),
+    keymap.of([
+      ...completionKeymap,
+      ...defaultKeymap,
+      ...historyKeymap,
+      ...searchKeymap,
+      indentWithTab,
+    ]),
     EditorView.updateListener.of((update) => {
       if (
         update.docChanged &&
@@ -84,6 +102,10 @@ export function latexExtensions(onDocChanged: (state: EditorState) => void): Ext
   ];
 }
 
-export function createLatexState(text: string, onDocChanged: (state: EditorState) => void) {
-  return EditorState.create({ doc: text, extensions: latexExtensions(onDocChanged) });
+export function createLatexState(
+  text: string,
+  onDocChanged: (state: EditorState) => void,
+  getIndex: IndexGetter,
+) {
+  return EditorState.create({ doc: text, extensions: latexExtensions(onDocChanged, getIndex) });
 }

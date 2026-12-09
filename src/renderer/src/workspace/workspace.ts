@@ -1,7 +1,13 @@
 import { setDiagnostics } from "@codemirror/lint";
 import { EditorSelection, type EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { CompileState, FileNode, LatexAppApi, ProjectInfo } from "../../../shared/api";
+import type {
+  CompileState,
+  FileNode,
+  LatexAppApi,
+  ProjectIndexData,
+  ProjectInfo,
+} from "../../../shared/api";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
 import { createLatexState, externalReload } from "../editor/latex-extensions";
@@ -36,6 +42,7 @@ export interface WorkspaceSnapshot {
   readonly compile: CompileState;
   readonly autoCompile: boolean;
   readonly error: string | null;
+  readonly index: ProjectIndexData | null;
 }
 
 const INITIAL_COMPILE_STATE: CompileState = {
@@ -57,7 +64,9 @@ export class Workspace {
     compile: INITIAL_COMPILE_STATE,
     autoCompile: true,
     error: null,
+    index: null,
   };
+  #indexTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #listeners = new Set<() => void>();
   readonly #states = new Map<string, EditorState>();
   readonly #savedText = new Map<string, string>();
@@ -71,10 +80,12 @@ export class Workspace {
       this.#update({ compile });
       if (problemsChanged && compile.status !== "compiling") {
         this.#applyDiagnostics();
+        this.#scheduleIndexRefresh();
       }
     });
     api.onTreeChanged((tree) => {
       this.#update({ tree });
+      this.#scheduleIndexRefresh();
     });
     api.onFileChanged((path) => {
       void this.#handleExternalChange(path);
@@ -111,7 +122,9 @@ export class Workspace {
       compile: INITIAL_COMPILE_STATE,
       autoCompile: project.autoCompile,
       error: null,
+      index: null,
     });
+    this.#scheduleIndexRefresh();
     this.api.setActiveFile(null);
     this.#syncView();
     this.api.requestCompile();
@@ -174,6 +187,20 @@ export class Workspace {
     view.focus();
   }
 
+  insertText(text: string): void {
+    const view = this.#view;
+    if (view === null || this.#snapshot.activePath === null) {
+      return;
+    }
+    const { from, to } = view.state.selection.main;
+    view.dispatch({
+      changes: { from, to, insert: text },
+      selection: EditorSelection.cursor(from + text.length),
+      scrollIntoView: true,
+    });
+    view.focus();
+  }
+
   async saveAllAndCompile(): Promise<void> {
     await this.#saver.flushAll();
     this.api.requestCompile();
@@ -197,11 +224,15 @@ export class Workspace {
   }
 
   #createState(path: string, text: string): EditorState {
-    return createLatexState(text, (state) => {
-      this.#states.set(path, state);
-      this.#setDirty(path, state.doc.toString() !== this.#savedText.get(path));
-      this.#saver.schedule(path);
-    });
+    return createLatexState(
+      text,
+      (state) => {
+        this.#states.set(path, state);
+        this.#setDirty(path, state.doc.toString() !== this.#savedText.get(path));
+        this.#saver.schedule(path);
+      },
+      () => this.#snapshot.index,
+    );
   }
 
   async #save(path: string): Promise<void> {
@@ -218,6 +249,7 @@ export class Workspace {
       return;
     }
     this.#savedText.set(path, text);
+    this.#scheduleIndexRefresh();
     const current = this.#states.get(path)?.doc.toString();
     this.#setDirty(path, current !== text);
     if (this.#snapshot.autoCompile && this.#saver.pendingCount === 0) {
@@ -255,6 +287,21 @@ export class Workspace {
     }
     this.#savedText.set(path, text);
     this.#setDirty(path, false);
+  }
+
+  #scheduleIndexRefresh(): void {
+    if (this.#indexTimer !== null) {
+      clearTimeout(this.#indexTimer);
+    }
+    this.#indexTimer = setTimeout(() => {
+      this.#indexTimer = null;
+      void this.api.readIndex().then(
+        (index) => {
+          this.#update({ index });
+        },
+        () => undefined,
+      );
+    }, 300);
   }
 
   #applyDiagnostics(): void {
