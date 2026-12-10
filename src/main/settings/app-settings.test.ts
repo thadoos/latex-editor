@@ -16,6 +16,7 @@ describe("parseAppSettings", () => {
         texSource: "custom",
         customTexPath: "/opt/tex/bin",
         theme: "neon",
+        sidebarStyle: "glass",
         updateChannel: "beta",
         recentProjects: ["/a", 3, "/b"],
         projectLayouts: {
@@ -33,6 +34,7 @@ describe("parseAppSettings", () => {
       texSource: "custom",
       customTexPath: "/opt/tex/bin",
       theme: "system",
+      sidebarStyle: "translucent",
       updateChannel: "beta",
       recentProjects: ["/a", "/b"],
       projectLayouts: {
@@ -54,12 +56,18 @@ describe("parseAppSettings", () => {
 
 describe("sanitiseSettingsPatch", () => {
   it("returns only renderer-editable keys with validated values", () => {
-    expect(sanitiseSettingsPatch({ theme: "light", updateChannel: "nightly", evil: true })).toEqual(
-      {
+    expect(
+      sanitiseSettingsPatch({
         theme: "light",
-        updateChannel: "stable",
-      },
-    );
+        sidebarStyle: "opaque",
+        updateChannel: "nightly",
+        evil: true,
+      }),
+    ).toEqual({
+      theme: "light",
+      sidebarStyle: "opaque",
+      updateChannel: "stable",
+    });
     expect(sanitiseSettingsPatch(null)).toEqual({});
   });
 

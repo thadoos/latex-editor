@@ -7,6 +7,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   texSource: "auto",
   customTexPath: null,
   theme: "system",
+  sidebarStyle: "translucent",
   updateChannel: "stable",
   recentProjects: [],
   projectLayouts: {},
@@ -14,6 +15,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 
 const TEX_SOURCES = new Set(["auto", "managed", "custom"]);
 const THEMES = new Set(["system", "dark", "light"]);
+const SIDEBAR_STYLES = new Set(["translucent", "opaque"]);
 const CHANNELS = new Set(["stable", "beta"]);
 const VIEW_MODES = new Set(["source", "split", "preview"]);
 const MAX_RECENT = 10;
@@ -69,6 +71,7 @@ export function parseAppSettings(json: string): AppSettings {
         ? record.customTexPath
         : null,
     theme: pick(record.theme, THEMES, DEFAULT_APP_SETTINGS.theme),
+    sidebarStyle: pick(record.sidebarStyle, SIDEBAR_STYLES, DEFAULT_APP_SETTINGS.sidebarStyle),
     updateChannel: pick(record.updateChannel, CHANNELS, DEFAULT_APP_SETTINGS.updateChannel),
     recentProjects: Array.isArray(record.recentProjects)
       ? record.recentProjects
@@ -80,7 +83,7 @@ export function parseAppSettings(json: string): AppSettings {
 }
 
 export type RendererSettingsPatch = Partial<
-  Pick<AppSettings, "texSource" | "theme" | "updateChannel" | "projectLayouts">
+  Pick<AppSettings, "texSource" | "theme" | "sidebarStyle" | "updateChannel" | "projectLayouts">
 >;
 
 const RENDERER_TEX_SOURCES = new Set(["auto", "managed"]);
@@ -97,6 +100,9 @@ export function sanitiseSettingsPatch(patch: unknown): RendererSettingsPatch {
   }
   if ("theme" in record) {
     result.theme = merged.theme;
+  }
+  if ("sidebarStyle" in record) {
+    result.sidebarStyle = merged.sidebarStyle;
   }
   if ("updateChannel" in record) {
     result.updateChannel = merged.updateChannel;

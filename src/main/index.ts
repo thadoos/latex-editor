@@ -10,7 +10,7 @@ import { hasSameOrigin } from "./navigation";
 import { AppSettingsStore } from "./settings/app-settings";
 import { TexManager } from "./tex/tex-manager";
 import { Updater } from "./updater";
-import { IpcChannel } from "../shared/api";
+import { IpcChannel, type SidebarStyle } from "../shared/api";
 
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
 const rendererUrl = devServerUrl ?? `${APP_ORIGIN}/index.html`;
@@ -31,12 +31,17 @@ function isTrustedSender(contents: WebContents): boolean {
   return hasSameOrigin(contents.getURL(), rendererUrl);
 }
 
-function windowChrome(): Electron.BrowserWindowConstructorOptions {
+function vibrancyFor(style: SidebarStyle): "under-window" | null {
+  return style === "translucent" ? "under-window" : null;
+}
+
+function windowChrome(style: SidebarStyle): Electron.BrowserWindowConstructorOptions {
   if (process.platform === "darwin") {
+    const vibrancy = vibrancyFor(style);
     return {
       titleBarStyle: "hiddenInset",
       trafficLightPosition: { x: 16, y: 13 },
-      vibrancy: "under-window",
+      ...(vibrancy === null ? {} : { vibrancy }),
       visualEffectState: "active",
       backgroundColor: "#00000000",
     };
@@ -44,14 +49,14 @@ function windowChrome(): Electron.BrowserWindowConstructorOptions {
   return { backgroundColor: nativeTheme.shouldUseDarkColors ? "#1d1d20" : "#f6f6f4" };
 }
 
-function createMainWindow(): void {
+function createMainWindow(sidebarStyle: SidebarStyle): void {
   const window = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 720,
     minHeight: 480,
     show: false,
-    ...windowChrome(),
+    ...windowChrome(sidebarStyle),
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
       contextIsolation: true,
@@ -107,6 +112,11 @@ void app.whenReady().then(async () => {
   });
   const applySettings = () => {
     nativeTheme.themeSource = settings.current.theme;
+    if (process.platform === "darwin") {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.setVibrancy(vibrancyFor(settings.current.sidebarStyle));
+      }
+    }
     installApplicationMenu({
       recentProjects: settings.current.recentProjects,
       send: (command) => {
@@ -132,10 +142,10 @@ void app.whenReady().then(async () => {
   } else {
     applyDevServerContentSecurityPolicy();
   }
-  createMainWindow();
+  createMainWindow(settings.current.sidebarStyle);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+      createMainWindow(settings.current.sidebarStyle);
     }
   });
 });

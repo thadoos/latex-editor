@@ -55,6 +55,7 @@ export interface ProjectIndexData {
 export type TexSource = "auto" | "managed" | "custom";
 export type ThemePreference = "system" | "dark" | "light";
 export type UpdateChannel = "stable" | "beta";
+export type SidebarStyle = "translucent" | "opaque";
 export type ViewMode = "source" | "split" | "preview";
 
 export interface ProjectLayout {
@@ -69,6 +70,7 @@ export interface AppSettings {
   readonly texSource: TexSource;
   readonly customTexPath: string | null;
   readonly theme: ThemePreference;
+  readonly sidebarStyle: SidebarStyle;
   readonly updateChannel: UpdateChannel;
   readonly recentProjects: readonly string[];
   readonly projectLayouts: Readonly<Record<string, ProjectLayout>>;
@@ -165,7 +167,9 @@ export interface LatexAppApi {
   onTexStatus(listener: (status: TexStatus) => void): Unsubscribe;
   getSettings(): Promise<AppSettings>;
   updateSettings(
-    patch: Partial<Pick<AppSettings, "texSource" | "theme" | "updateChannel" | "projectLayouts">>,
+    patch: Partial<
+      Pick<AppSettings, "texSource" | "theme" | "sidebarStyle" | "updateChannel" | "projectLayouts">
+    >,
   ): Promise<AppSettings>;
 }
 

@@ -151,7 +151,7 @@ function ProjectWorkspace() {
 
 export function App() {
   const workspace = useWorkspace();
-  const { error, project, dialog } = useWorkspaceSnapshot();
+  const { error, project, dialog, settings } = useWorkspaceSnapshot();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -171,7 +171,11 @@ export function App() {
   }, [workspace]);
 
   return (
-    <div className="app" data-platform={window.latexApp.platform}>
+    <div
+      className="app"
+      data-platform={window.latexApp.platform}
+      data-sidebar={settings?.sidebarStyle ?? "translucent"}
+    >
       {project === null ? (
         <>
           <div className="window-drag" />

@@ -1,4 +1,10 @@
-import type { TexSource, ThemePreference, UpdateChannel, UpdateStatus } from "../../../shared/api";
+import type {
+  SidebarStyle,
+  TexSource,
+  ThemePreference,
+  UpdateChannel,
+  UpdateStatus,
+} from "../../../shared/api";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { Dialog } from "./Dialog";
 import { Segmented } from "./Segmented";
@@ -7,6 +13,11 @@ const THEMES: readonly { readonly value: ThemePreference; readonly label: string
   { value: "system", label: "System" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
+];
+
+const SIDEBAR_STYLES: readonly { readonly value: SidebarStyle; readonly label: string }[] = [
+  { value: "translucent", label: "Translucent" },
+  { value: "opaque", label: "Opaque" },
 ];
 
 const CHANNELS: readonly { readonly value: UpdateChannel; readonly label: string }[] = [
@@ -34,7 +45,7 @@ function updateText(status: UpdateStatus | null): string {
     case "idle":
       return "Updates are checked automatically.";
     case "unsupported":
-      return "Updates are only available in installed builds.";
+      return "Updates aren't available for this build.";
     case "checking":
       return "Checking for updates…";
     case "current":
@@ -76,6 +87,17 @@ export function SettingsDialog() {
           options={THEMES}
           onChange={(theme) => void workspace.updateSettings({ theme })}
         />
+        {window.latexApp.platform === "darwin" && (
+          <>
+            <h3>Sidebar</h3>
+            <Segmented
+              label="Sidebar"
+              value={settings.sidebarStyle}
+              options={SIDEBAR_STYLES}
+              onChange={(sidebarStyle) => void workspace.updateSettings({ sidebarStyle })}
+            />
+          </>
+        )}
       </section>
 
       <section className="setting">

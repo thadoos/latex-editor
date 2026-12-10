@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { app } from "electron";
 import electronUpdater, { type UpdateInfo } from "electron-updater";
 import type { UpdateChannel, UpdateStatus } from "../shared/api";
@@ -9,6 +11,10 @@ function firstLine(message: string): string {
       .find((line) => line.trim() !== "")
       ?.trim() ?? "Update check failed"
   );
+}
+
+function updatesSupported(): boolean {
+  return app.isPackaged && existsSync(join(process.resourcesPath, "app-update.yml"));
 }
 
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -23,7 +29,11 @@ export class Updater {
   #timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly options: UpdaterOptions) {
-    this.#status = { state: app.isPackaged ? "idle" : "unsupported", version: null, message: null };
+    this.#status = {
+      state: updatesSupported() ? "idle" : "unsupported",
+      version: null,
+      message: null,
+    };
   }
 
   get status(): UpdateStatus {
@@ -31,7 +41,7 @@ export class Updater {
   }
 
   start(): void {
-    if (!app.isPackaged) {
+    if (this.#status.state === "unsupported") {
       return;
     }
     const { autoUpdater } = electronUpdater;
@@ -58,7 +68,11 @@ export class Updater {
   }
 
   async check(): Promise<void> {
-    if (!app.isPackaged || this.#status.state === "downloading" || this.#status.state === "ready") {
+    if (
+      this.#status.state === "unsupported" ||
+      this.#status.state === "downloading" ||
+      this.#status.state === "ready"
+    ) {
       return;
     }
     const { autoUpdater } = electronUpdater;

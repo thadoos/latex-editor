@@ -136,8 +136,8 @@ input {
   height: 100%;
 }
 
-.app[data-platform="darwin"] .sidebar,
-.app[data-platform="darwin"] .shell > .splitter {
+.app[data-platform="darwin"][data-sidebar="translucent"] .sidebar,
+.app[data-platform="darwin"][data-sidebar="translucent"] .shell > .splitter {
   background: var(--sidebar-tint);
 }
 
@@ -483,13 +483,35 @@ input {
   -webkit-app-region: drag;
 }
 
-.sidebar__titlebar button {
-  -webkit-app-region: no-drag;
+.sidebar__footer {
+  flex: none;
+  padding: 8px 8px 10px;
 }
 
 .sidebar__settings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
   color: var(--muted);
-  font-size: 15px;
+  font: inherit;
+  font-size: 13px;
+  cursor: default;
+}
+
+.sidebar__settings:hover {
+  background: var(--sidebar-hover);
+  color: var(--text);
+}
+
+.sidebar__settings:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .sidebar__project {
@@ -1276,6 +1298,13 @@ input {
   margin: 0 0 10px;
   font-size: 13px;
   font-weight: 600;
+}
+
+.setting h3 {
+  margin: 14px 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .setting__status {
