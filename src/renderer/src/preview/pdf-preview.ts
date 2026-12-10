@@ -5,9 +5,15 @@ import {
   type PDFDocumentProxy,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
+import {
+  EventBus,
+  PDFFindController,
+  PDFLinkService,
+  PDFViewer,
+} from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
 import type { SyncTexBox } from "../../../shared/api";
+import { NO_MATCHES, type FindCount } from "../find/find-count";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -25,11 +31,31 @@ export const EMPTY_VIEW: PreviewViewState = {
   fitWidth: true,
 };
 
+export interface PdfFindQuery {
+  readonly text: string;
+  readonly caseSensitive: boolean;
+  readonly wholeWord: boolean;
+}
+
+class FindController extends PDFFindController {
+  quiet = false;
+
+  override scrollMatchIntoView(
+    target: Parameters<PDFFindController["scrollMatchIntoView"]>[0],
+  ): void {
+    if (!this.quiet) {
+      super.scrollMatchIntoView(target);
+    }
+  }
+}
+
 interface Layer {
   readonly container: HTMLDivElement;
   readonly eventBus: EventBus;
   readonly linkService: PDFLinkService;
   readonly viewer: PDFViewer;
+  readonly finder: FindController;
+  findCount: FindCount;
   loaded: LoadedDocument | null;
 }
 
@@ -63,6 +89,7 @@ const PINCH_SENSITIVITY = 0.01;
 const PINCH_IDLE_MS = 250;
 const PINCH_DRAWING_DELAY_MS = 400;
 const LINE_HEIGHT_PX = 16;
+const FIND_PENDING = 3;
 
 export type InverseSearchHandler = (page: number, x: number, y: number) => void;
 
@@ -75,9 +102,25 @@ function createLayer(host: HTMLElement): Layer {
   host.append(container);
   const eventBus = new EventBus();
   const linkService = new PDFLinkService({ eventBus });
-  const viewer = new PDFViewer({ container, viewer: viewerElement, eventBus, linkService });
+  const finder = new FindController({ eventBus, linkService });
+  const viewer = new PDFViewer({
+    container,
+    viewer: viewerElement,
+    eventBus,
+    linkService,
+    findController: finder,
+  });
   linkService.setViewer(viewer);
-  return { container, eventBus, linkService, viewer, loaded: null };
+  container.tabIndex = -1;
+  return {
+    container,
+    eventBus,
+    linkService,
+    viewer,
+    finder,
+    findCount: NO_MATCHES,
+    loaded: null,
+  };
 }
 
 function waitForEvent(eventBus: EventBus, name: string, predicate: (event: unknown) => boolean) {
@@ -103,11 +146,13 @@ export class PdfPreview {
   #loadToken = 0;
   #pinchScale: number | null = null;
   #pinchLastEvent = 0;
+  #findQuery: PdfFindQuery | null = null;
 
   constructor(
     host: HTMLElement,
     private readonly onViewChange: (state: PreviewViewState) => void,
     private readonly onInverseSearch: InverseSearchHandler,
+    private readonly onFindCount: (count: FindCount) => void,
   ) {
     this.#layers = [createLayer(host), createLayer(host)];
     for (const layer of this.#layers) {
@@ -140,6 +185,14 @@ export class PdfPreview {
       layer.eventBus.on("pagechanging", report);
       layer.eventBus.on("scalechanging", report);
       layer.eventBus.on("pagesloaded", report);
+      const countMatches = (event: { matchesCount: { current: number; total: number } }) => {
+        layer.findCount = { ...event.matchesCount, capped: false };
+        if (layer === this.#front) {
+          this.onFindCount(layer.findCount);
+        }
+      };
+      layer.eventBus.on("updatefindmatchescount", countMatches);
+      layer.eventBus.on("updatefindcontrolstate", countMatches);
     }
     this.#showFront();
     this.#resizeObserver = new ResizeObserver(() => {
@@ -200,9 +253,29 @@ export class PdfPreview {
       return;
     }
 
+    let applied: PdfFindQuery | null = null;
+    while (applied !== this.#findQuery) {
+      applied = this.#findQuery;
+      if (applied === null) {
+        this.#dispatchFindClose(back);
+      } else {
+        await this.#findQuietly(back, applied);
+      }
+      if (token !== this.#loadToken) {
+        return;
+      }
+      back.container.scrollTop = previous.scrollTop;
+      back.container.scrollLeft = previous.scrollLeft;
+    }
+
+    const focused = document.activeElement === front.container;
     this.#frontIndex = this.#frontIndex === 0 ? 1 : 0;
     this.#showFront();
     this.#replaceDocument(front, null);
+    if (focused) {
+      back.container.focus({ preventScroll: true });
+    }
+    this.onFindCount(back.findCount);
     this.#reportView();
   }
 
@@ -223,6 +296,30 @@ export class PdfPreview {
     if (pageNumber >= 1 && pageNumber <= viewer.pagesCount) {
       viewer.currentPageNumber = pageNumber;
     }
+  }
+
+  find(query: PdfFindQuery): void {
+    this.#findQuery = query;
+    this.#front.finder.quiet = false;
+    this.#dispatchFind(this.#front, query, "", false);
+  }
+
+  findAgain(previous: boolean): void {
+    if (this.#findQuery !== null) {
+      this.#front.finder.quiet = false;
+      this.#dispatchFind(this.#front, this.#findQuery, "again", previous);
+    }
+  }
+
+  closeFind(): void {
+    this.#findQuery = null;
+    for (const layer of this.#layers) {
+      this.#dispatchFindClose(layer);
+    }
+  }
+
+  focus(): void {
+    this.#front.container.focus({ preventScroll: true });
   }
 
   highlight(boxes: readonly SyncTexBox[]): void {
@@ -270,6 +367,39 @@ export class PdfPreview {
       this.#replaceDocument(layer, null);
       layer.container.remove();
     }
+  }
+
+  #dispatchFind(
+    layer: Layer,
+    query: PdfFindQuery,
+    type: "" | "again",
+    findPrevious: boolean,
+  ): void {
+    layer.eventBus.dispatch("find", {
+      source: this,
+      type,
+      query: query.text,
+      caseSensitive: query.caseSensitive,
+      entireWord: query.wholeWord,
+      highlightAll: true,
+      findPrevious,
+      matchDiacritics: false,
+    });
+  }
+
+  #dispatchFindClose(layer: Layer): void {
+    layer.eventBus.dispatch("findbarclose", { source: this });
+  }
+
+  async #findQuietly(layer: Layer, query: PdfFindQuery): Promise<void> {
+    layer.finder.quiet = true;
+    const settled = waitForEvent(
+      layer.eventBus,
+      "updatefindcontrolstate",
+      (event) => (event as { state?: number }).state !== FIND_PENDING,
+    );
+    this.#dispatchFind(layer, query, "", false);
+    await Promise.race([settled, delay(SWAP_TIMEOUT_MS)]);
   }
 
   #replaceDocument(layer: Layer, loaded: LoadedDocument | null): void {

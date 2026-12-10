@@ -1391,6 +1391,29 @@ input {
   box-shadow: var(--shadow-page);
 }
 
+.pdf-layer {
+  --highlight-bg-color: rgb(242 177 52 / 40%);
+  --highlight-selected-bg-color: rgb(53 84 209 / 38%);
+}
+
+.pdf-layer:focus-visible {
+  outline: none;
+}
+
+.pdf-find {
+  position: absolute;
+  top: 40px;
+  right: 14px;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-end;
+  max-width: calc(100% - 24px);
+}
+
+.pdf-find .find-bar__input {
+  flex: 1;
+}
+
 .synctex-highlight {
   position: absolute;
   z-index: 5;

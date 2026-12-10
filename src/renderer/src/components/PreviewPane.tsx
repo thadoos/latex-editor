@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { EMPTY_VIEW, PdfPreview, type PreviewViewState } from "../preview/pdf-preview";
 import { isPdf } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
+import { PdfFind } from "./find/PdfFind";
 import { PdfToolbar } from "./PdfToolbar";
+import { NO_MATCHES } from "../find/find-count";
 
 export function PreviewPane() {
   const workspace = useWorkspace();
@@ -11,15 +13,22 @@ export function PreviewPane() {
   const previewRef = useRef<PdfPreview | null>(null);
   const loadedVersion = useRef(0);
   const [view, setView] = useState<PreviewViewState>(EMPTY_VIEW);
+  const [findCount, setFindCount] = useState(NO_MATCHES);
+  const surfaceRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const host = hostRef.current;
     if (host === null) {
       return;
     }
-    const preview = new PdfPreview(host, setView, (page, x, y) => {
-      void workspace.syncToSource(page, x, y);
-    });
+    const preview = new PdfPreview(
+      host,
+      setView,
+      (page, x, y) => {
+        void workspace.syncToSource(page, x, y);
+      },
+      setFindCount,
+    );
     previewRef.current = preview;
     const unsubscribe = workspace.onSyncToPdf((boxes) => {
       preview.highlight(boxes);
@@ -50,7 +59,7 @@ export function PreviewPane() {
   const hasPdf = view.pagesCount > 0;
 
   return (
-    <section className="preview-pane">
+    <section className="preview-pane" ref={surfaceRef}>
       <PdfToolbar view={view} previewRef={previewRef}>
         <button
           type="button"
@@ -63,6 +72,14 @@ export function PreviewPane() {
         </button>
       </PdfToolbar>
       <div className="preview-host" ref={hostRef} />
+      <PdfFind
+        key={project?.root ?? ""}
+        kind="preview"
+        surfaceRef={surfaceRef}
+        previewRef={previewRef}
+        count={findCount}
+        hasPdf={hasPdf}
+      />
       {!hasPdf && (
         <div className="pane-empty">
           {project === null
