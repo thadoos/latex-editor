@@ -5,10 +5,28 @@ import { FileTree } from "./FileTree";
 
 type SidebarView = "files" | "outline" | "bibliography";
 
-const VIEWS: readonly { readonly id: SidebarView; readonly label: string }[] = [
-  { id: "files", label: "Files" },
-  { id: "outline", label: "Outline" },
-  { id: "bibliography", label: "Bibliography" },
+interface ViewTab {
+  readonly id: SidebarView;
+  readonly label: string;
+  readonly icon: string;
+}
+
+const VIEWS: readonly ViewTab[] = [
+  {
+    id: "files",
+    label: "Files",
+    icon: "M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+  },
+  {
+    id: "outline",
+    label: "Outline",
+    icon: "M3 6h12M7 12h12M11 18h10",
+  },
+  {
+    id: "bibliography",
+    label: "Bibliography",
+    icon: "M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3Z",
+  },
 ];
 
 function Outline() {
@@ -110,12 +128,23 @@ export function Sidebar() {
             type="button"
             role="tab"
             aria-selected={view === item.id}
+            aria-label={item.label}
+            title={item.label}
             className={`segment ${view === item.id ? "segment--active" : ""}`}
             onClick={() => {
               setView(item.id);
             }}
           >
-            {item.label}
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d={item.icon}
+              />
+            </svg>
           </button>
         ))}
       </div>

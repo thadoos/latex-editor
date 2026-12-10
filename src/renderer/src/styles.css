@@ -549,9 +549,8 @@ input {
 .sidebar__tabs .segment {
   flex: 1;
   justify-content: center;
-  height: 22px;
+  height: 26px;
   padding: 0 4px;
-  font-size: 12px;
 }
 
 .sidebar__tabs .segment--active {
