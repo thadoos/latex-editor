@@ -1,5 +1,5 @@
 import { setDiagnostics } from "@codemirror/lint";
-import { EditorSelection, type EditorState } from "@codemirror/state";
+import { EditorSelection, type EditorState, type TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type {
   CompileState,
@@ -18,7 +18,8 @@ import type {
 import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
-import { createLatexState, externalReload } from "../editor/latex-extensions";
+import { createLatexState, externalReload, type EditorHooks } from "../editor/latex-extensions";
+import { vimCompartment, vimExtension } from "../editor/vim";
 import {
   closeTab,
   openTab,
@@ -659,7 +660,7 @@ export class Workspace {
   }
 
   #createState(path: string, text: string): EditorState {
-    return createLatexState(text, {
+    const hooks: EditorHooks = {
       onStateChanged: (state) => {
         this.#states.set(path, state);
       },
@@ -675,7 +676,12 @@ export class Workspace {
       syncToPdf: () => {
         void this.syncToPdf();
       },
-    });
+    };
+    return createLatexState(text, hooks, this.#vimMode());
+  }
+
+  #vimMode(): boolean {
+    return this.#snapshot.settings?.vimMode === true;
   }
 
   async #save(path: string): Promise<void> {
@@ -781,13 +787,24 @@ export class Workspace {
 
   #applyDiagnostics(): void {
     const { problems } = this.#snapshot.compile;
+    this.#dispatchToStates((path, state) =>
+      setDiagnostics(state, diagnosticsFor(path, problems, state.doc)),
+    );
+  }
+
+  #applyVimMode(): void {
+    const effects = vimCompartment.reconfigure(vimExtension(this.#vimMode()));
+    this.#dispatchToStates(() => ({ effects }));
+  }
+
+  #dispatchToStates(specFor: (path: string, state: EditorState) => TransactionSpec): void {
     for (const [path, state] of this.#states) {
-      const effect = setDiagnostics(state, diagnosticsFor(path, problems, state.doc));
+      const spec = specFor(path, state);
       if (this.#view !== null && this.#snapshot.activePath === path) {
-        this.#view.dispatch(effect);
+        this.#view.dispatch(spec);
         this.#states.set(path, this.#view.state);
       } else {
-        this.#states.set(path, state.update(effect).state);
+        this.#states.set(path, state.update(spec).state);
       }
     }
   }
@@ -832,7 +849,11 @@ export class Workspace {
     const tabsChanged =
       (patch.openPaths !== undefined && patch.openPaths !== this.#snapshot.openPaths) ||
       (patch.activePath !== undefined && patch.activePath !== this.#snapshot.activePath);
+    const wasVimMode = this.#vimMode();
     this.#snapshot = { ...this.#snapshot, ...patch };
+    if (wasVimMode !== this.#vimMode()) {
+      this.#applyVimMode();
+    }
     if (tabsChanged && patch.project === undefined) {
       this.#scheduleLayoutSave();
     }

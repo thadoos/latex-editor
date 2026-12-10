@@ -23,6 +23,8 @@ import {
 import { tags } from "@lezer/highlight";
 import { editorFindExtension } from "../find/editor-find";
 import { latexCompletionSource, type IndexGetter } from "./completions";
+import { EDITOR_FONT_FAMILY } from "./font";
+import { vimCompartment, vimExtension } from "./vim";
 
 export const externalReload = Annotation.define<boolean>();
 
@@ -40,7 +42,7 @@ const latexHighlight = HighlightStyle.define([
 const editorTheme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "var(--canvas)", color: "var(--text)" },
   ".cm-scroller": {
-    fontFamily: '"SF Mono", Menlo, Consolas, monospace',
+    fontFamily: EDITOR_FONT_FAMILY,
     fontSize: "var(--editor-font-size, 13px)",
     lineHeight: "1.6",
   },
@@ -102,14 +104,12 @@ export interface EditorHooks {
   readonly syncToPdf: () => void;
 }
 
-export function latexExtensions({
-  onStateChanged,
-  onDocChanged,
-  onContentShift,
-  getIndex,
-  syncToPdf,
-}: EditorHooks): Extension[] {
+export function latexExtensions(
+  { onStateChanged, onDocChanged, onContentShift, getIndex, syncToPdf }: EditorHooks,
+  vimMode: boolean,
+): Extension[] {
   return [
+    vimCompartment.of(vimExtension(vimMode)),
     lineNumbers(),
     lintGutter(),
     highlightActiveLineGutter(),
@@ -156,6 +156,6 @@ export function latexExtensions({
   ];
 }
 
-export function createLatexState(text: string, hooks: EditorHooks) {
-  return EditorState.create({ doc: text, extensions: latexExtensions(hooks) });
+export function createLatexState(text: string, hooks: EditorHooks, vimMode: boolean) {
+  return EditorState.create({ doc: text, extensions: latexExtensions(hooks, vimMode) });
 }

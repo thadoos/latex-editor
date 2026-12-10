@@ -46,6 +46,7 @@
     "@codemirror/view": "6.44.2",
     "@eslint/js": "10.0.1",
     "@lezer/highlight": "1.2.5",
+    "@replit/codemirror-vim": "6.4.0",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

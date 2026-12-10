@@ -1,7 +1,9 @@
+import { undoDepth } from "@codemirror/commands";
 import type { Transaction, TransactionSpec, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LatexAppApi, ProjectInfo, SaveResult } from "../../../shared/api";
+import { vimCompartment } from "../editor/vim";
 import { AUTOSAVE_DELAY_MS, Workspace } from "./workspace";
 
 const PROJECT: ProjectInfo = { root: "/project", name: "project", tree: [], autoCompile: true };
@@ -32,7 +34,13 @@ function fakeView() {
   return view;
 }
 
-async function openWorkspace() {
+interface FakeSettings {
+  projectLayouts: object;
+  editorFontSize: number;
+  vimMode: boolean;
+}
+
+async function openWorkspace(overrides: { getSettings?: () => Promise<FakeSettings> } = {}) {
   const disk = new Map([
     [PATH, "one"],
     ["other.tex", "two"],
@@ -49,7 +57,7 @@ async function openWorkspace() {
   );
   const unsubscribe = () => () => undefined;
   const installUpdate = vi.fn();
-  let settings = { projectLayouts: {}, editorFontSize: 13 };
+  let settings: FakeSettings = { projectLayouts: {}, editorFontSize: 13, vimMode: false };
   const api = {
     onCompileState: unsubscribe,
     onTreeChanged: unsubscribe,
@@ -63,7 +71,7 @@ async function openWorkspace() {
       notifyFileChanged = listener;
       return () => undefined;
     },
-    getSettings: () => Promise.resolve(settings),
+    getSettings: overrides.getSettings ?? (() => Promise.resolve(settings)),
     getUpdateStatus: () => Promise.resolve(null),
     getTexStatus: () => Promise.resolve({ state: "missing" }),
     updateSettings: (patch: Partial<typeof settings>) => {
@@ -318,10 +326,7 @@ describe("Workspace editor zoom", () => {
     const { workspace, api } = await openWorkspace();
     const replies: (() => void)[] = [];
     api.updateSettings = (patch) => {
-      const reply = { projectLayouts: {}, ...patch } as {
-        projectLayouts: object;
-        editorFontSize: number;
-      };
+      const reply = { projectLayouts: {}, vimMode: false, ...patch } as FakeSettings;
       return new Promise((resolve) => {
         replies.push(() => {
           resolve(reply);
@@ -348,5 +353,52 @@ describe("Workspace editor zoom", () => {
     workspace.quietEditorSync();
 
     expect(events).toEqual(["quiet"]);
+  });
+});
+
+const hasVim = (state: EditorState) => {
+  const content = vimCompartment.get(state);
+  return Array.isArray(content) && content.length > 0;
+};
+
+describe("Workspace vim mode", () => {
+  it("applies to open and later files and keeps undo history", async () => {
+    const { workspace, view, type } = await openWorkspace();
+    await workspace.openFile("other.tex", "permanent");
+    await workspace.openFile(PATH);
+    type("x");
+
+    await workspace.updateSettings({ vimMode: true });
+
+    expect(hasVim(view.state)).toBe(true);
+    expect(undoDepth(view.state)).toBe(1);
+    await workspace.openFile("other.tex");
+    expect(hasVim(view.state)).toBe(true);
+
+    await workspace.updateSettings({ vimMode: false });
+    expect(hasVim(view.state)).toBe(false);
+  });
+
+  it("applies to a file first opened after it is enabled", async () => {
+    const { workspace, view } = await openWorkspace();
+    await workspace.updateSettings({ vimMode: true });
+
+    await workspace.openFile("other.tex");
+
+    expect(hasVim(view.state)).toBe(true);
+  });
+
+  it("applies to a file opened before settings load", async () => {
+    let load: (settings: FakeSettings) => void = () => undefined;
+    const loading = new Promise<FakeSettings>((resolve) => {
+      load = resolve;
+    });
+    const { view } = await openWorkspace({ getSettings: () => loading });
+    expect(hasVim(view.state)).toBe(false);
+
+    load({ projectLayouts: {}, editorFontSize: 13, vimMode: true });
+    await loading;
+
+    expect(hasVim(view.state)).toBe(true);
   });
 });
