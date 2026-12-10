@@ -119,6 +119,7 @@ export class Workspace {
   #layoutTimer: ReturnType<typeof setTimeout> | null = null;
   #indexTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #syncListeners = new Set<(boxes: readonly SyncTexBox[]) => void>();
+  #latestSettingsWrite = 0;
   readonly #editorSyncListeners = new Set<(event: EditorSyncEvent) => void>();
   readonly #pdfFileListeners = new Set<(path: string) => void>();
   readonly #listeners = new Set<() => void>();
@@ -252,8 +253,9 @@ export class Workspace {
   }
 
   async updateSettings(patch: Parameters<LatexAppApi["updateSettings"]>[0]): Promise<void> {
+    const write = ++this.#latestSettingsWrite;
     const result = await this.#guard(() => this.api.updateSettings(patch));
-    if (result !== null) {
+    if (result !== null && write === this.#latestSettingsWrite) {
       this.#update({ settings: result.value });
     }
   }
@@ -361,11 +363,14 @@ export class Workspace {
         openPaths: this.#snapshot.openPaths,
         activePath: this.#snapshot.activePath,
       };
+      const write = ++this.#latestSettingsWrite;
       void this.api
         .updateSettings({ projectLayouts: { ...settings.projectLayouts, [root]: layout } })
         .then(
           (updated) => {
-            this.#update({ settings: updated });
+            if (write === this.#latestSettingsWrite) {
+              this.#update({ settings: updated });
+            }
           },
           () => undefined,
         );

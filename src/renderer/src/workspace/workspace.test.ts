@@ -86,6 +86,7 @@ async function openWorkspace() {
   workspace.attachView(view as unknown as EditorView);
 
   return {
+    api,
     workspace,
     view,
     disk,
@@ -310,6 +311,32 @@ describe("Workspace editor zoom", () => {
 
     expect(workspace.getSnapshot().settings?.editorFontSize).toBe(15);
     await Promise.all([first, second]);
+    expect(workspace.getSnapshot().settings?.editorFontSize).toBe(15);
+  });
+
+  it("ignores the reply to a write that a newer zoom has replaced", async () => {
+    const { workspace, api } = await openWorkspace();
+    const replies: (() => void)[] = [];
+    api.updateSettings = (patch) => {
+      const reply = { projectLayouts: {}, ...patch } as {
+        projectLayouts: object;
+        editorFontSize: number;
+      };
+      return new Promise((resolve) => {
+        replies.push(() => {
+          resolve(reply);
+        });
+      });
+    };
+
+    const first = workspace.zoomEditorFont("in");
+    const second = workspace.zoomEditorFont("in");
+    replies[0]?.();
+    await first;
+
+    expect(workspace.getSnapshot().settings?.editorFontSize).toBe(15);
+    replies[1]?.();
+    await second;
     expect(workspace.getSnapshot().settings?.editorFontSize).toBe(15);
   });
 
