@@ -1,7 +1,12 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { makeProject } from "../test-support";
+import { toProjectFile } from "./synctex";
 import { buildSyncMap } from "./synctex-map";
+
+vi.mock("node:timers/promises", { spy: true });
+vi.mock("./synctex", { spy: true });
 
 const sp = (bp: number) => String(Math.round((bp * 65536 * 72.27) / 72));
 
@@ -72,5 +77,25 @@ describe("buildSyncMap", () => {
   it("returns null for unreadable data", async () => {
     const root = await makeProject({ "main.tex": "" });
     expect(await buildSyncMap(root, new Uint8Array([1, 2, 3]))).toBeNull();
+  });
+
+  it("lets other main process work run while parsing a long document", async () => {
+    const root = await makeProject({ "main.tex": "" });
+    const pages = Array.from({ length: 200 }, (_, page) => [
+      `{${String(page + 1)}`,
+      `x1,${String(page + 1)}:0,${sp(100)}`,
+      `}${String(page + 1)}`,
+    ]).flat();
+    vi.mocked(nextTurn).mockClear();
+    const map = await buildSyncMap(root, synctex(root, pages));
+    expect(map?.["main.tex"]).toHaveLength(200);
+    expect(vi.mocked(nextTurn).mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("returns null instead of failing the compile when reading it throws", async () => {
+    const root = await makeProject({ "main.tex": "" });
+    vi.mocked(toProjectFile).mockRejectedValueOnce(new Error("unreadable"));
+    const body = ["{1", `x1,1:0,${sp(100)}`, "}1"];
+    expect(await buildSyncMap(root, synctex(root, body))).toBeNull();
   });
 });

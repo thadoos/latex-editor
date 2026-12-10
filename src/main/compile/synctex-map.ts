@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import type { SyncAnchor, SyncMap } from "../../shared/api";
@@ -10,6 +11,7 @@ const INPUT = /^Input:(\d+):(.+)$/;
 const PAGE = /^\{(\d+)/;
 const SETTING = /^(Magnification|Unit|Y Offset):(-?[\d.]+)/;
 const SCALED_POINTS_PER_BIG_POINT = (65536 * 72.27) / 72;
+const PAGES_PER_TURN = 50;
 
 interface Point {
   readonly tag: number;
@@ -24,9 +26,16 @@ interface Box {
   readonly points: Point[];
 }
 
+interface Position {
+  readonly page: number;
+  readonly v: number;
+}
+
+type LinePositions = Map<number, Position>;
+
 interface Parsed {
   readonly inputs: ReadonlyMap<number, string>;
-  readonly points: readonly Point[];
+  readonly tags: ReadonlyMap<number, LinePositions>;
   readonly toBigPoints: (v: number) => number;
 }
 
@@ -37,10 +46,30 @@ function withoutBoxStamps({ tag, line, points }: Box): readonly Point[] {
     : points;
 }
 
-function parseSyncTex(text: string): Parsed {
+function isEarlier(a: Position, b: Position): boolean {
+  return a.page < b.page || (a.page === b.page && a.v < b.v);
+}
+
+function keepEarliest(lines: LinePositions, line: number, position: Position): void {
+  const current = lines.get(line);
+  if (line >= 1 && (current === undefined || isEarlier(position, current))) {
+    lines.set(line, position);
+  }
+}
+
+function linesOf<Key>(files: Map<Key, LinePositions>, key: Key): LinePositions {
+  const lines = files.get(key) ?? new Map<number, Position>();
+  files.set(key, lines);
+  return lines;
+}
+
+async function parseSyncTex(text: string): Promise<Parsed> {
   const inputs = new Map<number, string>();
   const settings = { Magnification: 1000, Unit: 1, "Y Offset": 0 };
-  const points: Point[] = [];
+  const tags = new Map<number, LinePositions>();
+  const keep = (point: Point) => {
+    keepEarliest(linesOf(tags, point.tag), point.line, point);
+  };
   const boxes: Box[] = [];
   let page = 0;
   let previousV = 0;
@@ -57,16 +86,19 @@ function parseSyncTex(text: string): Parsed {
       if (type === "(") {
         boxes.push({ tag: point.tag, line: point.line, points: [] });
       } else if (type !== "[") {
-        (boxes.at(-1)?.points ?? points).push(point);
+        const box = boxes.at(-1);
+        if (box === undefined) {
+          keep(point);
+        } else {
+          box.points.push(point);
+        }
       }
       continue;
     }
     if (row === ")") {
       const box = boxes.pop();
       if (box !== undefined) {
-        for (const point of withoutBoxStamps(box)) {
-          points.push(point);
-        }
+        withoutBoxStamps(box).forEach(keep);
       }
       continue;
     }
@@ -78,6 +110,9 @@ function parseSyncTex(text: string): Parsed {
     const opened = PAGE.exec(row);
     if (opened !== null) {
       page = Number(opened[1]);
+      if (page % PAGES_PER_TURN === 0) {
+        await nextTurn();
+      }
       continue;
     }
     const setting = SETTING.exec(row);
@@ -90,51 +125,39 @@ function parseSyncTex(text: string): Parsed {
     ((v * settings.Unit + settings["Y Offset"]) * settings.Magnification) /
     1000 /
     SCALED_POINTS_PER_BIG_POINT;
-  return { inputs, points, toBigPoints };
+  return { inputs, tags, toBigPoints };
 }
 
-function isEarlier(a: SyncAnchor, b: SyncAnchor): boolean {
-  return a.page < b.page || (a.page === b.page && a.y < b.y);
-}
+async function readSyncMap(root: string, gzipped: Uint8Array): Promise<SyncMap | null> {
+  const text = (await decompress(gzipped)).toString("utf8");
+  const { inputs, tags, toBigPoints } = await parseSyncTex(text);
 
-export async function buildSyncMap(root: string, gzipped: Uint8Array): Promise<SyncMap | null> {
-  const text = await decompress(gzipped).then(
-    (bytes) => bytes.toString("utf8"),
-    () => null,
-  );
-  if (text === null) {
-    return null;
-  }
-  const { inputs, points, toBigPoints } = parseSyncTex(text);
-
-  const files = new Map<number, string | null>();
-  for (const tag of new Set(points.map((point) => point.tag))) {
+  const files = new Map<string, LinePositions>();
+  for (const [tag, lines] of tags) {
     const input = inputs.get(tag);
-    files.set(tag, input === undefined ? null : await toProjectFile(root, input));
-  }
-
-  const earliest = new Map<string, Map<number, SyncAnchor>>();
-  for (const point of points) {
-    const file = files.get(point.tag);
-    if (file === undefined || file === null || point.line < 1) {
-      continue;
-    }
-    const lines = earliest.get(file) ?? new Map<number, SyncAnchor>();
-    earliest.set(file, lines);
-    const anchor = { line: point.line, page: point.page, y: toBigPoints(point.v) };
-    const current = lines.get(point.line);
-    if (current === undefined || isEarlier(anchor, current)) {
-      lines.set(point.line, anchor);
+    const file = input === undefined ? null : await toProjectFile(root, input);
+    if (file !== null) {
+      const merged = linesOf(files, file);
+      lines.forEach((position, line) => {
+        keepEarliest(merged, line, position);
+      });
     }
   }
 
-  if (earliest.size === 0) {
+  const entries = [...files].filter(([, lines]) => lines.size > 0);
+  if (entries.length === 0) {
     return null;
   }
   return Object.fromEntries(
-    [...earliest].map(([file, lines]) => [
+    entries.map(([file, lines]) => [
       file,
-      [...lines.values()].sort((a, b) => a.line - b.line),
+      [...lines]
+        .sort(([a], [b]) => a - b)
+        .map(([line, { page, v }]): SyncAnchor => ({ line, page, y: toBigPoints(v) })),
     ]),
   );
+}
+
+export function buildSyncMap(root: string, gzipped: Uint8Array): Promise<SyncMap | null> {
+  return readSyncMap(root, gzipped).catch(() => null);
 }

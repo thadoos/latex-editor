@@ -277,8 +277,6 @@ export class PdfPreview {
     const back = this.#back;
     const previous = {
       scaleValue: front.loaded === null ? FIT_WIDTH : front.viewer.currentScaleValue,
-      scrollTop: front.container.scrollTop,
-      scrollLeft: front.container.scrollLeft,
     };
 
     const pagesInit = waitForEvent(back.eventBus, "pagesinit", () => true);
@@ -289,8 +287,7 @@ export class PdfPreview {
     }
 
     back.viewer.currentScaleValue = previous.scaleValue;
-    back.container.scrollTop = previous.scrollTop;
-    back.container.scrollLeft = previous.scrollLeft;
+    this.#matchScroll(back, front);
     const visiblePage = back.viewer.currentPageNumber;
     await Promise.race([
       waitForEvent(
@@ -315,9 +312,8 @@ export class PdfPreview {
       if (token !== this.#loadToken) {
         return;
       }
-      back.container.scrollTop = previous.scrollTop;
-      back.container.scrollLeft = previous.scrollLeft;
     }
+    this.#matchScroll(back, front);
 
     const focused = document.activeElement === front.container;
     this.#emitSync("quiet");
@@ -449,6 +445,11 @@ export class PdfPreview {
   #allowFindScroll(layer: Layer): void {
     layer.finder.quiet = false;
     layer.linkService.pinned = false;
+  }
+
+  #matchScroll(layer: Layer, source: Layer): void {
+    layer.container.scrollTop = source.container.scrollTop;
+    layer.container.scrollLeft = source.container.scrollLeft;
   }
 
   #dispatchFindClose(layer: Layer): void {
