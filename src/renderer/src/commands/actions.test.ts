@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AppSettings, ProjectInfo } from "../../../shared/api";
 import { DEFAULT_LAYOUT, type WorkspaceSnapshot } from "../workspace/workspace";
-import { availableActions } from "./actions";
+import { paneRegistry } from "../panes/pane-registry";
+import type { Workspace } from "../workspace/workspace";
+import { availableActions, runMenuCommand } from "./actions";
 
 const PROJECT: ProjectInfo = { root: "/project", name: "project", tree: [], autoCompile: true };
 
@@ -96,5 +98,39 @@ describe("availableActions", () => {
     const available = ids(EDITING);
 
     expect(new Set(available).size).toBe(available.length);
+  });
+});
+
+describe("zoom commands", () => {
+  it("offers zoom only when a pane is open", () => {
+    expect(ids(EDITING)).toEqual(expect.arrayContaining(["zoom-in", "zoom-out", "zoom-reset"]));
+    expect(ids(WELCOME)).not.toContain("zoom-in");
+  });
+
+  it("zooms the current pane unless a dialog is open", () => {
+    const zoom = vi.fn();
+    const unregister = paneRegistry.register({
+      kind: "editor",
+      element: Object.assign(new EventTarget(), {
+        checkVisibility: () => true,
+      }) as unknown as HTMLElement,
+      open: () => undefined,
+      next: () => undefined,
+      previous: () => undefined,
+      zoom,
+    });
+    const run = (snapshot: WorkspaceSnapshot) => {
+      const workspace = { getSnapshot: () => snapshot } as unknown as Workspace;
+      runMenuCommand(workspace, "zoom-in");
+      runMenuCommand(workspace, "zoom-out");
+      runMenuCommand(workspace, "zoom-reset");
+    };
+
+    run({ ...EDITING, dialog: "settings" });
+    expect(zoom).not.toHaveBeenCalled();
+    run(EDITING);
+    expect(zoom.mock.calls).toEqual([["in"], ["out"], ["reset"]]);
+
+    unregister();
   });
 });

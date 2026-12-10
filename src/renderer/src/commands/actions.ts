@@ -6,6 +6,7 @@ import {
   type CommandDefinition,
 } from "../../../shared/commands";
 import { isPdf } from "../../../shared/file-types";
+import type { ZoomAction } from "../../../shared/zoom";
 import { paneRegistry } from "../panes/pane-registry";
 import type { Workspace, WorkspaceSnapshot } from "../workspace/workspace";
 
@@ -33,6 +34,18 @@ interface ActionBehaviour {
 
 const always = () => true;
 const inProject = ({ project }: WorkspaceSnapshot) => project !== null;
+
+const hasPane = ({ project, activePath, layout }: WorkspaceSnapshot) =>
+  project !== null && (activePath !== null || layout.viewMode !== "source");
+
+const zoomBehaviour = (action: ZoomAction): ActionBehaviour => ({
+  available: hasPane,
+  run: (workspace) => {
+    if (workspace.getSnapshot().dialog === null) {
+      paneRegistry.current()?.zoom(action);
+    }
+  },
+});
 
 const BEHAVIOURS: Readonly<Record<ActionId, ActionBehaviour>> = {
   "new-project": {
@@ -88,9 +101,11 @@ const BEHAVIOURS: Readonly<Record<ActionId, ActionBehaviour>> = {
       project !== null && activePath !== null && !isPdf(activePath),
     run: (workspace) => void workspace.syncToPdf(),
   },
+  "zoom-in": zoomBehaviour("in"),
+  "zoom-out": zoomBehaviour("out"),
+  "zoom-reset": zoomBehaviour("reset"),
   find: {
-    available: ({ project, activePath, layout }) =>
-      project !== null && (activePath !== null || layout.viewMode !== "source"),
+    available: hasPane,
     run: (workspace) => {
       if (workspace.getSnapshot().dialog === null) {
         paneRegistry.current()?.open();

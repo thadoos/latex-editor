@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { runMenuCommand } from "./commands/actions";
+import { isShiftedZoomIn } from "./commands/zoom-keys";
 import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
 import { NewProjectDialog } from "./components/NewProjectDialog";
@@ -213,6 +214,11 @@ export function App() {
           event.preventDefault();
           (event.shiftKey ? target.previous : target.next)();
         }
+        return;
+      }
+      if (isShiftedZoomIn(event)) {
+        event.preventDefault();
+        runMenuCommand(workspace, "zoom-in");
         return;
       }
       const digit = /^Digit([1-9])$/.exec(event.code);
