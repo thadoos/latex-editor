@@ -51,7 +51,7 @@ export interface WorkspaceSnapshot {
   readonly dialog: WorkspaceDialog;
 }
 
-export type WorkspaceDialog = "settings" | "new-project" | "switch-project" | null;
+export type WorkspaceDialog = "settings" | "new-project" | "switch-project" | "search" | null;
 
 export const DEFAULT_LAYOUT: ProjectLayout = {
   sidebarWidth: 232,

@@ -77,7 +77,22 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
         ...(isMac ? [] : [{ type: "separator" as const }, settings, { role: "quit" as const }]),
       ],
     },
-    { role: "editMenu" },
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "pasteAndMatchStyle" },
+        { role: "delete" },
+        { role: "selectAll" },
+        { type: "separator" },
+        command("Find in Project…", "find-in-project", "CmdOrCtrl+Shift+F"),
+      ],
+    },
     {
       label: "View",
       submenu: [

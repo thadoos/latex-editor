@@ -4,6 +4,7 @@ import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
 import { NewProjectDialog } from "./components/NewProjectDialog";
 import { PreviewPane } from "./components/PreviewPane";
+import { SearchPalette } from "./components/search/SearchPalette";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { Splitter } from "./components/Splitter";
@@ -58,6 +59,11 @@ function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
       workspace.setLayout({ viewMode: "preview" });
     },
     "sync-to-pdf": () => void workspace.syncToPdf(),
+    "find-in-project": () => {
+      if (workspace.getSnapshot().project !== null) {
+        workspace.setDialog("search");
+      }
+    },
   };
   actions[command]();
 }
@@ -287,6 +293,7 @@ export function App() {
       )}
       {dialog === "new-project" && <NewProjectDialog />}
       {dialog === "settings" && <SettingsDialog />}
+      {dialog === "search" && project !== null && <SearchPalette />}
       <UpdateToast />
       <TexSetup />
     </div>
