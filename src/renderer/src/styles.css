@@ -1391,7 +1391,7 @@ input {
   box-shadow: var(--shadow-page);
 }
 
-.pdf-layer {
+.pdf-layer .textLayer .highlight {
   --highlight-bg-color: rgb(242 177 52 / 40%);
   --highlight-selected-bg-color: rgb(53 84 209 / 38%);
 }
@@ -1980,6 +1980,14 @@ input {
   background: transparent;
 }
 
+.editor-host .cm-editor:has(.find-panel) .cm-content {
+  padding-top: 48px;
+}
+
+.editor-host .cm-editor:has(.find-bar__row + .find-bar__row) .cm-content {
+  padding-top: 80px;
+}
+
 .find-bar {
   display: flex;
   align-items: flex-start;
@@ -2086,7 +2094,7 @@ input {
   overflow: hidden;
   border: 1px solid var(--hairline);
   border-radius: 16px;
-  background: color-mix(in srgb, var(--popover) 80%, transparent);
+  background: color-mix(in srgb, var(--popover) 86%, transparent);
   box-shadow: var(--shadow-popover);
   backdrop-filter: blur(4px) saturate(1.2);
   animation: dialog-in 140ms ease-out;
@@ -2195,7 +2203,7 @@ input {
 .search-row__detail {
   flex: 0 1 auto;
   min-width: 0;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 12px;
 }
 
