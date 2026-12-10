@@ -15,6 +15,7 @@ import { listInstalledPackages } from "../tex/installed-packages";
 import type { TexInstall } from "../tex/locate";
 import { findPackageForFile, installPackage } from "../tex/tlmgr";
 import { BUILD_DIR_NAME, SETTINGS_FILE_NAME } from "./ignore";
+import { createEntry, importEntries, type EntryKind } from "./file-ops";
 import { resolveRealProjectPath } from "./paths";
 import { buildProjectIndex } from "./project-index";
 import { DEFAULT_SETTINGS, readProjectSettings, type ProjectSettings } from "./settings";
@@ -122,6 +123,18 @@ export class ProjectSession {
     const bytes = new Uint8Array(await readFile(absolute));
     this.#knownPdfs.set(relativePath, hashOf(bytes));
     return bytes;
+  }
+
+  async createEntry(parentDir: string, name: string, kind: EntryKind): Promise<string> {
+    const created = await createEntry(this.root, parentDir, name, kind);
+    await this.#refreshTree();
+    return created;
+  }
+
+  async importEntries(sources: readonly string[], targetDir: string): Promise<string[]> {
+    const imported = await importEntries(this.root, sources, targetDir);
+    await this.#refreshTree();
+    return imported;
   }
 
   async writeFile(relativePath: string, text: string): Promise<void> {
@@ -252,11 +265,7 @@ export class ProjectSession {
     if (paths.has(SETTINGS_FILE_NAME)) {
       this.#settings = await readProjectSettings(this.root);
     }
-    const tree = await readProjectTree(this.root);
-    if (JSON.stringify(tree) !== JSON.stringify(this.#tree)) {
-      this.#tree = tree;
-      this.events.treeChanged(tree);
-    }
+    await this.#refreshTree();
     for (const relativePath of paths) {
       await this.#checkPdfChange(relativePath);
       const known = this.#knownFiles.get(relativePath);
@@ -271,6 +280,14 @@ export class ProjectSession {
       if (hashOf(text) !== known.hash) {
         this.events.fileChanged(relativePath);
       }
+    }
+  }
+
+  async #refreshTree(): Promise<void> {
+    const tree = await readProjectTree(this.root);
+    if (JSON.stringify(tree) !== JSON.stringify(this.#tree)) {
+      this.#tree = tree;
+      this.events.treeChanged(tree);
     }
   }
 

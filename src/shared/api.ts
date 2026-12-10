@@ -144,6 +144,8 @@ export interface LatexAppApi {
   requestCompile(options?: { readonly force: boolean }): void;
   readPdf(): Promise<Uint8Array | null>;
   readPdfFile(path: string): Promise<Uint8Array>;
+  createEntry(parentDir: string, name: string, kind: "file" | "directory"): Promise<string>;
+  importFiles(files: readonly File[], targetDir: string): Promise<string[]>;
   readLog(): Promise<string>;
   readIndex(): Promise<ProjectIndexData | null>;
   onCompileState(listener: (state: CompileState) => void): Unsubscribe;
@@ -189,6 +191,8 @@ export const IpcChannel = {
   openProject: "project:open",
   readFile: "file:read",
   readPdfFile: "file:read-pdf",
+  createEntry: "file:create",
+  importFiles: "file:import",
   writeFile: "file:write",
   setActiveFile: "file:set-active",
   requestCompile: "compile:request",

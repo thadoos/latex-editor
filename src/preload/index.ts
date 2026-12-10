@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import {
   IpcChannel,
   type AppSettings,
@@ -39,6 +39,14 @@ const api: LatexAppApi = {
   },
   readPdf: () => ipcRenderer.invoke(IpcChannel.readPdf) as Promise<Uint8Array | null>,
   readPdfFile: (path) => ipcRenderer.invoke(IpcChannel.readPdfFile, path) as Promise<Uint8Array>,
+  createEntry: (parentDir, name, kind) =>
+    ipcRenderer.invoke(IpcChannel.createEntry, parentDir, name, kind) as Promise<string>,
+  importFiles: (files, targetDir) =>
+    ipcRenderer.invoke(
+      IpcChannel.importFiles,
+      files.map((file) => webUtils.getPathForFile(file)).filter((path) => path !== ""),
+      targetDir,
+    ) as Promise<string[]>,
   readLog: () => ipcRenderer.invoke(IpcChannel.readLog) as Promise<string>,
   readIndex: () => ipcRenderer.invoke(IpcChannel.readIndex) as Promise<ProjectIndexData | null>,
   onCompileState: (listener) =>

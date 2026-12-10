@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import {
   BrowserWindow,
   dialog,
@@ -27,6 +27,14 @@ function requireString(value: unknown, name: string): string {
     throw new TypeError(`${name} must be a string`);
   }
   return value;
+}
+
+function requireAbsolutePath(value: unknown): string {
+  const path = requireString(value, "path");
+  if (!isAbsolute(path) || path.includes("\0")) {
+    throw new TypeError("Imported paths must be absolute");
+  }
+  return path;
 }
 
 export interface IpcDependencies {
@@ -181,6 +189,24 @@ export function registerIpc({
   handle(IpcChannel.readPdfFile, (_event, path) =>
     requireSession().readPdfFile(requireString(path, "path")),
   );
+
+  handle(IpcChannel.createEntry, (_event, parentDir, name, kind) =>
+    requireSession().createEntry(
+      requireString(parentDir, "parentDir"),
+      requireString(name, "name"),
+      kind === "directory" ? "directory" : "file",
+    ),
+  );
+
+  handle(IpcChannel.importFiles, (_event, sources, targetDir) => {
+    if (!Array.isArray(sources) || sources.length === 0) {
+      throw new Error("Nothing to import.");
+    }
+    return requireSession().importEntries(
+      sources.map((source) => requireAbsolutePath(source)),
+      requireString(targetDir, "targetDir"),
+    );
+  });
 
   handle(IpcChannel.writeFile, (_event, path, content) =>
     requireSession().writeFile(requireString(path, "path"), requireString(content, "content")),

@@ -209,6 +209,19 @@ export class Workspace {
     }
   }
 
+  async createEntry(parentDir: string, name: string, kind: "file" | "directory"): Promise<void> {
+    const result = await this.#guard(() => this.api.createEntry(parentDir, name, kind));
+    if (result !== null && kind === "file" && isOpenable(result.value)) {
+      await this.openFile(result.value);
+    }
+  }
+
+  async importFiles(files: readonly File[], targetDir: string): Promise<void> {
+    if (files.length > 0) {
+      await this.#guard(() => this.api.importFiles(files, targetDir));
+    }
+  }
+
   toggleSidebar(): void {
     const collapsed = this.#snapshot.settings?.sidebarCollapsed ?? false;
     void this.updateSettings({ sidebarCollapsed: !collapsed });
