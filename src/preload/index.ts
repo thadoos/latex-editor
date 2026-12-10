@@ -10,6 +10,7 @@ import {
   type ProjectInfo,
   type SaveResult,
   type SyncTexBox,
+  type TextSearchResults,
   type TexStatus,
   type UpdateStatus,
   type Unsubscribe,
@@ -50,6 +51,8 @@ const api: LatexAppApi = {
     ) as Promise<string[]>,
   readLog: () => ipcRenderer.invoke(IpcChannel.readLog) as Promise<string>,
   readIndex: () => ipcRenderer.invoke(IpcChannel.readIndex) as Promise<ProjectIndexData | null>,
+  searchText: (query, buffers) =>
+    ipcRenderer.invoke(IpcChannel.searchText, query, buffers) as Promise<TextSearchResults>,
   onCompileState: (listener) =>
     subscribe(IpcChannel.compileState, (payload) => {
       listener(payload as CompileState);

@@ -12,7 +12,10 @@ import type {
   SyncTexBox,
   TexStatus,
   UpdateStatus,
+  TextMatch,
+  TextSearchResults,
 } from "../../../shared/api";
+import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
 import { createLatexState, externalReload } from "../editor/latex-extensions";
@@ -27,36 +30,7 @@ import {
 } from "./tabs";
 
 export const AUTOSAVE_DELAY_MS = 1000;
-
-const EDITABLE_EXTENSIONS = new Set([
-  "tex",
-  "bib",
-  "sty",
-  "cls",
-  "bst",
-  "bbx",
-  "cbx",
-  "def",
-  "txt",
-  "md",
-  "json",
-]);
-
-function extensionOf(path: string): string {
-  return path.split(".").pop()?.toLowerCase() ?? "";
-}
-
-export function isEditable(path: string): boolean {
-  return EDITABLE_EXTENSIONS.has(extensionOf(path));
-}
-
-export function isPdf(path: string): boolean {
-  return extensionOf(path) === "pdf";
-}
-
-export function isOpenable(path: string): boolean {
-  return isEditable(path) || isPdf(path);
-}
+export { isEditable, isOpenable, isPdf };
 
 export interface WorkspaceSnapshot {
   readonly project: ProjectInfo | null;
@@ -466,6 +440,35 @@ export class Workspace {
       selection: EditorSelection.cursor(target.from),
       effects: EditorView.scrollIntoView(target.from, { y: "center" }),
     });
+    view.focus();
+  }
+
+  searchText(query: string): Promise<TextSearchResults> {
+    const buffers = Object.fromEntries(
+      Array.from(this.#states, ([path, state]) => [path, state.doc.toString()]),
+    );
+    return this.api.searchText(query, buffers);
+  }
+
+  async openMatch(path: string, match?: TextMatch): Promise<void> {
+    if (this.#snapshot.layout.viewMode === "preview") {
+      this.setLayout({ viewMode: "split" });
+    }
+    await this.openFile(path, "permanent");
+    const view = this.#view;
+    if (view === null || this.#snapshot.activePath !== path || isPdf(path)) {
+      return;
+    }
+    if (match !== undefined) {
+      const doc = view.state.doc;
+      const line = doc.line(Math.min(match.line, doc.lines));
+      const from = Math.min(line.from + match.column, line.to);
+      const to = Math.min(from + match.length, line.to);
+      view.dispatch({
+        selection: EditorSelection.range(from, to),
+        effects: EditorView.scrollIntoView(from, { y: "center" }),
+      });
+    }
     view.focus();
   }
 

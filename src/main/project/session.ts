@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type {
   CompileState,
@@ -8,7 +8,9 @@ import type {
   ProjectInfo,
   SaveResult,
   SyncTexBox,
+  TextSearchResults,
 } from "../../shared/api";
+import { isEditable } from "../../shared/file-types";
 import { Compiler } from "../compile/compiler";
 import { CompileScheduler } from "../compile/scheduler";
 import { forwardSearch, inverseSearch, type SourceLocation } from "../compile/synctex";
@@ -20,6 +22,7 @@ import { createEntry, importEntries, type EntryKind } from "./file-ops";
 import { resolveRealProjectPath } from "./paths";
 import { buildProjectIndex } from "./project-index";
 import { DEFAULT_SETTINGS, readProjectSettings, type ProjectSettings } from "./settings";
+import { searchText } from "./text-search";
 import {
   DEFAULT_TEXT_FORMAT,
   encodeText,
@@ -42,6 +45,9 @@ interface KnownFile {
   readonly format: TextFormat;
   readonly hash: string;
 }
+
+const SEARCH_FILE_BYTES = 5 * 1024 * 1024;
+const SEARCH_MATCH_LIMIT = 200;
 
 function hashOf(text: string | Uint8Array): string {
   return createHash("sha256").update(text).digest("hex");
@@ -193,6 +199,16 @@ export class ProjectSession {
     return { ...index, installedPackages };
   }
 
+  searchText(query: string, buffers: Readonly<Record<string, string>>): Promise<TextSearchResults> {
+    return searchText({
+      files: listFiles(this.#tree).filter(isEditable),
+      query,
+      buffers,
+      limit: SEARCH_MATCH_LIMIT,
+      readText: (path) => this.#readSearchableText(path),
+    });
+  }
+
   get lastLog(): string {
     return this.#lastLog;
   }
@@ -231,6 +247,16 @@ export class ProjectSession {
   close(): void {
     this.#watcher?.close();
     this.#watcher = null;
+  }
+
+  async #readSearchableText(relativePath: string): Promise<string | null> {
+    try {
+      const absolute = await resolveRealProjectPath(this.root, relativePath);
+      const { size } = await stat(absolute);
+      return size > SEARCH_FILE_BYTES ? null : (await readTextFile(absolute)).text;
+    } catch {
+      return null;
+    }
   }
 
   async #readTextOrNull(relativePath: string): Promise<string | null> {

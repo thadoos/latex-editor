@@ -36,6 +36,13 @@ function requireString(value: unknown, name: string): string {
   return value;
 }
 
+function requireStringRecord(value: unknown, name: string): Record<string, string> {
+  if (typeof value !== "object" || value === null || !isStringArray(Object.values(value))) {
+    throw new TypeError(`${name} must map names to strings`);
+  }
+  return value as Record<string, string>;
+}
+
 function requireAbsolutePath(value: unknown): string {
   const path = requireString(value, "path");
   if (!isAbsolute(path) || path.includes("\0")) {
@@ -255,6 +262,13 @@ export function registerIpc({
   handle(IpcChannel.readLog, () => session?.lastLog ?? "");
 
   handle(IpcChannel.readIndex, () => session?.readIndex() ?? null);
+
+  handle(IpcChannel.searchText, (_event, query, buffers) =>
+    requireSession().searchText(
+      requireString(query, "query"),
+      requireStringRecord(buffers, "buffers"),
+    ),
+  );
 
   handle(IpcChannel.syncToPdf, (_event, path, line, column) =>
     requireSession().syncToPdf(

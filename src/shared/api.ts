@@ -5,6 +5,20 @@ export interface FileNode {
   readonly children?: readonly FileNode[];
 }
 
+export interface TextMatch {
+  readonly path: string;
+  readonly line: number;
+  readonly column: number;
+  readonly length: number;
+  readonly preview: string;
+  readonly previewColumn: number;
+}
+
+export interface TextSearchResults {
+  readonly matches: readonly TextMatch[];
+  readonly truncated: boolean;
+}
+
 export interface ProjectInfo {
   readonly root: string;
   readonly name: string;
@@ -150,6 +164,7 @@ export interface LatexAppApi {
   importFiles(files: readonly File[], targetDir: string): Promise<string[]>;
   readLog(): Promise<string>;
   readIndex(): Promise<ProjectIndexData | null>;
+  searchText(query: string, buffers: Readonly<Record<string, string>>): Promise<TextSearchResults>;
   onCompileState(listener: (state: CompileState) => void): Unsubscribe;
   onTreeChanged(listener: (tree: readonly FileNode[]) => void): Unsubscribe;
   onFileChanged(listener: (path: string) => void): Unsubscribe;
@@ -203,6 +218,7 @@ export const IpcChannel = {
   readPdf: "compile:read-pdf",
   readLog: "compile:read-log",
   readIndex: "project:read-index",
+  searchText: "project:search-text",
   compileState: "compile:state",
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",
