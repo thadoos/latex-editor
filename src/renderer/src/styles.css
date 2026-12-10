@@ -410,16 +410,118 @@ input {
   line-height: 1;
 }
 
-.toggle {
+.compile-button {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
 }
 
-.toggle input {
-  margin: 0;
-  accent-color: var(--accent);
+.compile-button__main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.compile-button__more {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  padding: 0;
+  border-left: 1px solid rgb(255 255 255 / 22%);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.compile-button__more:hover:not(:disabled),
+.compile-button__more[aria-expanded="true"] {
+  border-left-color: rgb(255 255 255 / 22%);
+}
+
+.compile-button__more svg {
+  transition: transform 150ms;
+}
+
+.compile-button__more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.menu {
+  position: absolute;
+  z-index: 30;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    var(--shadow-popover);
+  animation: switcher-in 140ms ease-out;
+  -webkit-app-region: no-drag;
+}
+
+.compile-button__menu {
+  top: calc(100% + 6px);
+  right: 0;
+  width: 290px;
+  transform-origin: top right;
+}
+
+.menu__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.menu__item:hover {
+  background: var(--hover);
+}
+
+.menu__text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.menu__hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--faint);
+  transition: background 150ms;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+  transition: transform 150ms;
+}
+
+.switch--on {
+  background: var(--accent);
+}
+
+.switch--on::after {
+  transform: translateX(12px);
 }
 
 .segmented {
