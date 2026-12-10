@@ -185,7 +185,7 @@ export function SettingsDialog() {
               type="button"
               className="button button--primary"
               onClick={() => {
-                window.latexApp.installUpdate();
+                void workspace.installUpdate();
               }}
             >
               Restart to Update

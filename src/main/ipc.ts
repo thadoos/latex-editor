@@ -5,6 +5,7 @@ import {
   dialog,
   ipcMain,
   shell,
+  type IpcMainEvent,
   type IpcMainInvokeEvent,
   type WebContents,
 } from "electron";
@@ -14,6 +15,12 @@ import { writeTemplate } from "./project/templates";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
 import type { TexManager } from "./tex/tex-manager";
 import type { Updater } from "./updater";
+
+const FLUSH_TIMEOUT_MS = 5000;
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
 
 function requireNumber(value: unknown, name: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -48,6 +55,7 @@ export interface IpcDependencies {
 export interface IpcHandle {
   readonly broadcast: (channel: string, payload: unknown) => void;
   readonly openRecent: (root: string) => void;
+  readonly requestFlush: (contents: WebContents) => Promise<readonly string[] | null>;
 }
 
 export function registerIpc({
@@ -94,6 +102,29 @@ export function registerIpc({
     });
   };
 
+  const requestFlush = (contents: WebContents): Promise<readonly string[] | null> => {
+    if (contents.isDestroyed() || contents.isCrashed() || contents.isLoading()) {
+      return Promise.resolve([]);
+    }
+    return new Promise((resolve) => {
+      const finish = (unsaved: readonly string[] | null) => {
+        clearTimeout(timer);
+        ipcMain.removeListener(IpcChannel.flushDone, listener);
+        resolve(unsaved);
+      };
+      const listener = (event: IpcMainEvent, payload: unknown) => {
+        if (event.sender === contents && isTrustedSender(event.sender)) {
+          finish(isStringArray(payload) ? payload : null);
+        }
+      };
+      const timer = setTimeout(() => {
+        finish(null);
+      }, FLUSH_TIMEOUT_MS);
+      ipcMain.on(IpcChannel.flushDone, listener);
+      contents.send(IpcChannel.flushRequest);
+    });
+  };
+
   const openSession = async (root: string): Promise<ProjectInfo> => {
     session?.close();
     session = await ProjectSession.open(root, () => texManager.current(), {
@@ -105,6 +136,9 @@ export function registerIpc({
       },
       fileChanged: (path) => {
         broadcast(IpcChannel.fileChanged, path);
+      },
+      sourcesChanged: () => {
+        broadcast(IpcChannel.sourcesChanged, null);
       },
     });
     await settings.addRecentProject(root);
@@ -208,8 +242,12 @@ export function registerIpc({
     );
   });
 
-  handle(IpcChannel.writeFile, (_event, path, content) =>
-    requireSession().writeFile(requireString(path, "path"), requireString(content, "content")),
+  handle(IpcChannel.writeFile, (_event, path, content, baseText) =>
+    requireSession().writeFile(
+      requireString(path, "path"),
+      requireString(content, "content"),
+      baseText === null ? null : requireString(baseText, "baseText"),
+    ),
   );
 
   handle(IpcChannel.readPdf, () => session?.lastGoodPdf ?? null);
@@ -283,6 +321,7 @@ export function registerIpc({
 
   return {
     broadcast,
+    requestFlush,
     openRecent: (root) => {
       void openRecent(root).then(
         (project) => {

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { useWorkspaceSnapshot } from "../workspace/workspace-context";
+import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 
 export function UpdateToast() {
+  const workspace = useWorkspace();
   const { update } = useWorkspaceSnapshot();
   const [dismissed, setDismissed] = useState<string | null>(null);
   if (update?.state !== "ready" || update.version === dismissed) {
@@ -14,7 +15,7 @@ export function UpdateToast() {
         type="button"
         className="button button--primary"
         onClick={() => {
-          window.latexApp.installUpdate();
+          void workspace.installUpdate();
         }}
       >
         Restart to Update

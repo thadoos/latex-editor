@@ -8,6 +8,7 @@ import {
   type LatexAppApi,
   type ProjectIndexData,
   type ProjectInfo,
+  type SaveResult,
   type SyncTexBox,
   type TexStatus,
   type UpdateStatus,
@@ -29,8 +30,8 @@ const api: LatexAppApi = {
   openProject: (root) =>
     ipcRenderer.invoke(IpcChannel.openProject, root) as Promise<ProjectInfo | null>,
   readFile: (path) => ipcRenderer.invoke(IpcChannel.readFile, path) as Promise<string>,
-  writeFile: (path, content) =>
-    ipcRenderer.invoke(IpcChannel.writeFile, path, content) as Promise<void>,
+  writeFile: (path, content, baseText) =>
+    ipcRenderer.invoke(IpcChannel.writeFile, path, content, baseText) as Promise<SaveResult>,
   setActiveFile: (path) => {
     ipcRenderer.send(IpcChannel.setActiveFile, path);
   },
@@ -61,6 +62,10 @@ const api: LatexAppApi = {
     subscribe(IpcChannel.fileChanged, (payload) => {
       listener(payload as string);
     }),
+  onSourcesChanged: (listener) =>
+    subscribe(IpcChannel.sourcesChanged, () => {
+      listener();
+    }),
   syncToPdf: (path, line, column) =>
     ipcRenderer.invoke(IpcChannel.syncToPdf, path, line, column) as Promise<SyncTexBox[]>,
   syncToSource: (page, x, y) =>
@@ -90,6 +95,12 @@ const api: LatexAppApi = {
   installUpdate: () => {
     ipcRenderer.send(IpcChannel.installUpdate);
   },
+  onFlushRequest: (flush) =>
+    subscribe(IpcChannel.flushRequest, () => {
+      void flush().then((unsaved) => {
+        ipcRenderer.send(IpcChannel.flushDone, unsaved);
+      });
+    }),
   onUpdateStatus: (listener) =>
     subscribe(IpcChannel.updateStatus, (payload) => {
       listener(payload as UpdateStatus);

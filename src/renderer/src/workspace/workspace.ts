@@ -65,6 +65,7 @@ export interface WorkspaceSnapshot {
   readonly activePath: string | null;
   readonly previewPath: string | null;
   readonly dirtyPaths: ReadonlySet<string>;
+  readonly conflictPaths: ReadonlySet<string>;
   readonly compile: CompileState;
   readonly autoCompile: boolean;
   readonly error: string | null;
@@ -85,6 +86,23 @@ export const DEFAULT_LAYOUT: ProjectLayout = {
   openPaths: [],
   activePath: null,
 };
+
+function withMembership(
+  paths: ReadonlySet<string>,
+  path: string,
+  member: boolean,
+): ReadonlySet<string> {
+  if (paths.has(path) === member) {
+    return paths;
+  }
+  const next = new Set(paths);
+  if (member) {
+    next.add(path);
+  } else {
+    next.delete(path);
+  }
+  return next;
+}
 
 function findFile(nodes: readonly FileNode[], path: string): boolean {
   return nodes.some(
@@ -109,6 +127,7 @@ export class Workspace {
     activePath: null,
     previewPath: null,
     dirtyPaths: new Set(),
+    conflictPaths: new Set(),
     compile: INITIAL_COMPILE_STATE,
     autoCompile: true,
     error: null,
@@ -158,6 +177,10 @@ export class Workspace {
       }
       void this.#handleExternalChange(path);
     });
+    api.onSourcesChanged(() => {
+      this.#scheduleIndexRefresh();
+      this.#autoCompile();
+    });
     api.onTexStatus((tex) => {
       this.#setTexStatus(tex);
     });
@@ -167,6 +190,7 @@ export class Workspace {
     api.onProjectOpened((project) => {
       void this.#adopt(project);
     });
+    api.onFlushRequest(() => this.flushForClose());
     void api.getSettings().then((settings) => {
       this.#update({ settings });
     });
@@ -194,6 +218,9 @@ export class Workspace {
 
   async openProject(root?: string): Promise<void> {
     await this.#saver.flushAll();
+    if (this.#blockedByConflict()) {
+      return;
+    }
     const result = await this.#guard(() => this.api.openProject(root));
     if (root !== undefined || result !== null) {
       void this.refreshSettings();
@@ -206,6 +233,9 @@ export class Workspace {
 
   async createProject(templateId: string): Promise<void> {
     await this.#saver.flushAll();
+    if (this.#blockedByConflict()) {
+      return;
+    }
     const result = await this.#guard(() => this.api.createProject(templateId));
     const project = result?.value ?? null;
     if (project !== null) {
@@ -283,6 +313,7 @@ export class Workspace {
       activePath: null,
       previewPath: null,
       dirtyPaths: new Set(),
+      conflictPaths: new Set(),
       compile: INITIAL_COMPILE_STATE,
       autoCompile: project.autoCompile,
       error: null,
@@ -408,6 +439,9 @@ export class Workspace {
 
   async closeFile(path: string): Promise<void> {
     await this.#saver.flush(path);
+    if (this.#snapshot.conflictPaths.has(path)) {
+      return;
+    }
     const index = this.#snapshot.openPaths.indexOf(path);
     const tabs = closeTab(this.#tabs(), path);
     this.#discard(path);
@@ -505,6 +539,39 @@ export class Workspace {
     }
   }
 
+  async reloadFromDisk(path: string): Promise<void> {
+    const result = await this.#guard(() => this.api.readFile(path));
+    const state = this.#states.get(path);
+    if (result === null || state === undefined) {
+      return;
+    }
+    this.#replaceBuffer(path, state, result.value);
+  }
+
+  async keepMine(path: string): Promise<void> {
+    this.#setConflict(path, false);
+    this.#savedText.delete(path);
+    this.#saver.schedule(path);
+    await this.#saver.flush(path);
+  }
+
+  async flushForClose(): Promise<readonly string[]> {
+    do {
+      await this.#saver.flushAll();
+    } while (this.#saver.pendingCount > 0);
+    return [...this.#snapshot.dirtyPaths];
+  }
+
+  async installUpdate(): Promise<void> {
+    const unsaved = await this.flushForClose();
+    const path = unsaved.at(0);
+    if (path !== undefined) {
+      this.#update({ error: `Save ${path} before restarting to update.`, dialog: null });
+      return;
+    }
+    this.api.installUpdate();
+  }
+
   dismissError(): void {
     this.#update({ error: null });
   }
@@ -517,6 +584,19 @@ export class Workspace {
   #discard(path: string): void {
     this.#states.delete(path);
     this.#savedText.delete(path);
+    this.#setConflict(path, false);
+  }
+
+  #blockedByConflict(): boolean {
+    const path = [...this.#snapshot.conflictPaths].at(0);
+    if (path === undefined) {
+      return false;
+    }
+    this.#update({
+      error: `Resolve the conflict in ${path} before switching projects.`,
+      dialog: null,
+    });
+    return true;
   }
 
   #createState(path: string, text: string): EditorState {
@@ -536,7 +616,7 @@ export class Workspace {
 
   async #save(path: string): Promise<void> {
     const state = this.#states.get(path);
-    if (state === undefined) {
+    if (state === undefined || this.#snapshot.conflictPaths.has(path)) {
       return;
     }
     const text = state.doc.toString();
@@ -544,36 +624,59 @@ export class Workspace {
       this.#setDirty(path, false);
       return;
     }
-    if ((await this.#guard(() => this.api.writeFile(path, text))) === null) {
+    const result = await this.#guard(() =>
+      this.api.writeFile(path, text, this.#savedText.get(path) ?? null),
+    );
+    if (result === null) {
+      return;
+    }
+    if (result.value === "conflict") {
+      this.#setConflict(path, true);
       return;
     }
     this.#savedText.set(path, text);
     this.#scheduleIndexRefresh();
     const current = this.#states.get(path)?.doc.toString();
     this.#setDirty(path, current !== text);
+    this.#autoCompile();
+  }
+
+  #autoCompile(): void {
     if (this.#snapshot.autoCompile && this.#saver.pendingCount === 0) {
       this.api.requestCompile();
     }
   }
 
   async #handleExternalChange(path: string): Promise<void> {
-    const state = this.#states.get(path);
-    if (state === undefined) {
+    if (!this.#states.has(path)) {
       return;
     }
-    const dirty = this.#snapshot.dirtyPaths.has(path);
-    if (
-      dirty &&
-      !window.confirm(`${path} changed on disk. Reload it and discard your unsaved edits?`)
-    ) {
-      return;
-    }
-    this.#saver.cancel(path);
     const result = await this.#guard(() => this.api.readFile(path));
     if (result === null) {
       return;
     }
-    const text = result.value;
+    const state = this.#states.get(path);
+    if (state === undefined) {
+      return;
+    }
+    const disk = result.value;
+    if (disk === this.#savedText.get(path)) {
+      if (this.#snapshot.conflictPaths.has(path)) {
+        this.#setConflict(path, false);
+        this.#saver.schedule(path);
+      }
+      return;
+    }
+    if (this.#snapshot.dirtyPaths.has(path) && state.doc.toString() !== disk) {
+      this.#saver.cancel(path);
+      this.#setConflict(path, true);
+      return;
+    }
+    this.#replaceBuffer(path, state, disk);
+  }
+
+  #replaceBuffer(path: string, state: EditorState, text: string): void {
+    this.#saver.cancel(path);
     const transaction = {
       changes: { from: 0, to: state.doc.length, insert: text },
       annotations: externalReload.of(true),
@@ -586,6 +689,7 @@ export class Workspace {
     }
     this.#savedText.set(path, text);
     this.#setDirty(path, false);
+    this.#setConflict(path, false);
   }
 
   #setTexStatus(tex: TexStatus): void {
@@ -625,16 +729,17 @@ export class Workspace {
   }
 
   #setDirty(path: string, dirty: boolean): void {
-    if (this.#snapshot.dirtyPaths.has(path) === dirty) {
-      return;
+    const dirtyPaths = withMembership(this.#snapshot.dirtyPaths, path, dirty);
+    if (dirtyPaths !== this.#snapshot.dirtyPaths) {
+      this.#update({ dirtyPaths });
     }
-    const dirtyPaths = new Set(this.#snapshot.dirtyPaths);
-    if (dirty) {
-      dirtyPaths.add(path);
-    } else {
-      dirtyPaths.delete(path);
+  }
+
+  #setConflict(path: string, conflicted: boolean): void {
+    const conflictPaths = withMembership(this.#snapshot.conflictPaths, path, conflicted);
+    if (conflictPaths !== this.#snapshot.conflictPaths) {
+      this.#update({ conflictPaths });
     }
-    this.#update({ dirtyPaths });
   }
 
   #syncView(): void {

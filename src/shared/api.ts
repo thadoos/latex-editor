@@ -135,11 +135,13 @@ export interface CompileState {
 
 export type Unsubscribe = () => void;
 
+export type SaveResult = "saved" | "conflict";
+
 export interface LatexAppApi {
   readonly platform: string;
   openProject(root?: string): Promise<ProjectInfo | null>;
   readFile(path: string): Promise<string>;
-  writeFile(path: string, content: string): Promise<void>;
+  writeFile(path: string, content: string, baseText: string | null): Promise<SaveResult>;
   setActiveFile(path: string | null): void;
   requestCompile(options?: { readonly force: boolean }): void;
   readPdf(): Promise<Uint8Array | null>;
@@ -151,6 +153,7 @@ export interface LatexAppApi {
   onCompileState(listener: (state: CompileState) => void): Unsubscribe;
   onTreeChanged(listener: (tree: readonly FileNode[]) => void): Unsubscribe;
   onFileChanged(listener: (path: string) => void): Unsubscribe;
+  onSourcesChanged(listener: () => void): Unsubscribe;
   syncToPdf(path: string, line: number, column: number): Promise<SyncTexBox[]>;
   syncToSource(
     page: number,
@@ -166,6 +169,7 @@ export interface LatexAppApi {
   getUpdateStatus(): Promise<UpdateStatus>;
   checkForUpdates(): void;
   installUpdate(): void;
+  onFlushRequest(flush: () => Promise<readonly string[]>): Unsubscribe;
   onUpdateStatus(listener: (status: UpdateStatus) => void): Unsubscribe;
   getTexStatus(): Promise<TexStatus>;
   installManagedTex(): void;
@@ -202,6 +206,7 @@ export const IpcChannel = {
   compileState: "compile:state",
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",
+  sourcesChanged: "project:sources-changed",
   texStatus: "tex:status",
   createProject: "project:create",
   savePdfAs: "project:save-pdf",
@@ -220,4 +225,6 @@ export const IpcChannel = {
   chooseCustomTex: "tex:choose-custom",
   getSettings: "settings:get",
   updateSettings: "settings:update",
+  flushRequest: "app:flush-request",
+  flushDone: "app:flush-done",
 } as const;

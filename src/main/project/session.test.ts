@@ -1,0 +1,110 @@
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeProject } from "../test-support";
+import { ProjectSession } from "./session";
+
+const SETTLE_MS = 600;
+
+const sessions: ProjectSession[] = [];
+
+afterEach(() => {
+  for (const session of sessions.splice(0)) {
+    session.close();
+  }
+});
+
+async function openProject(files: Record<string, string>) {
+  const root = await makeProject(files);
+  await delay(SETTLE_MS);
+  const events = {
+    compileState: vi.fn(),
+    treeChanged: vi.fn(),
+    fileChanged: vi.fn(),
+    sourcesChanged: vi.fn(),
+  };
+  const session = await ProjectSession.open(root, () => Promise.resolve(null), events);
+  sessions.push(session);
+  await delay(SETTLE_MS);
+  events.sourcesChanged.mockClear();
+  return { root, session, events };
+}
+
+async function externalWrite(root: string, path: string, content: string): Promise<void> {
+  await writeFile(join(root, path), content);
+  await delay(SETTLE_MS);
+}
+
+describe("ProjectSession external changes", () => {
+  it("reports a change to a file the app never opened", async () => {
+    const { root, events } = await openProject({ "chapters/one.tex": "one" });
+
+    await externalWrite(root, "chapters/one.tex", "two");
+
+    expect(events.sourcesChanged).toHaveBeenCalled();
+    expect(events.fileChanged).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet about the app's own saves", async () => {
+    const { session, events } = await openProject({ "chapters/one.tex": "one" });
+    await session.readFile("chapters/one.tex");
+
+    await session.writeFile("chapters/one.tex", "two", "one");
+    await delay(SETTLE_MS);
+
+    expect(events.sourcesChanged).not.toHaveBeenCalled();
+  });
+
+  it("reports an opened file that is changed and then reverted", async () => {
+    const { root, session, events } = await openProject({ "main.tex": "one" });
+    await session.readFile("main.tex");
+
+    await externalWrite(root, "main.tex", "two");
+    events.sourcesChanged.mockClear();
+    await externalWrite(root, "main.tex", "one");
+
+    expect(events.sourcesChanged).toHaveBeenCalled();
+  });
+});
+
+describe("ProjectSession saving", () => {
+  it("saves when the disk still matches what the editor loaded", async () => {
+    const { root, session } = await openProject({ "main.tex": "one" });
+
+    await expect(session.writeFile("main.tex", "two", "one")).resolves.toBe("saved");
+    await expect(readFile(join(root, "main.tex"), "utf8")).resolves.toBe("two");
+  });
+
+  it("refuses to overwrite a file that changed on disk", async () => {
+    const { root, session } = await openProject({ "main.tex": "one" });
+    await writeFile(join(root, "main.tex"), "external");
+
+    await expect(session.writeFile("main.tex", "two", "one")).resolves.toBe("conflict");
+    await expect(readFile(join(root, "main.tex"), "utf8")).resolves.toBe("external");
+  });
+
+  it("refuses to recreate a file that was deleted on disk", async () => {
+    const { root, session } = await openProject({ "main.tex": "one" });
+    await rm(join(root, "main.tex"));
+
+    await expect(session.writeFile("main.tex", "two", "one")).resolves.toBe("conflict");
+  });
+
+  it("overwrites when no base text is given", async () => {
+    const { root, session } = await openProject({ "main.tex": "external" });
+
+    await expect(session.writeFile("main.tex", "two", null)).resolves.toBe("saved");
+    await expect(readFile(join(root, "main.tex"), "utf8")).resolves.toBe("two");
+  });
+
+  it("keeps the line endings currently on disk", async () => {
+    const { root, session } = await openProject({ "main.tex": "a\nb" });
+    await session.readFile("main.tex");
+    await writeFile(join(root, "main.tex"), "a\r\nb");
+
+    await session.writeFile("main.tex", "a\nc", "a\nb");
+
+    await expect(readFile(join(root, "main.tex"), "utf8")).resolves.toBe("a\r\nc");
+  });
+});

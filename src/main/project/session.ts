@@ -6,6 +6,7 @@ import type {
   FileNode,
   ProjectIndexData,
   ProjectInfo,
+  SaveResult,
   SyncTexBox,
 } from "../../shared/api";
 import { Compiler } from "../compile/compiler";
@@ -24,6 +25,7 @@ import {
   encodeText,
   readTextFile,
   writeFileAtomic,
+  type DecodedText,
   type TextFormat,
 } from "./text-files";
 import { listDirectories, listFiles, readProjectTree } from "./tree";
@@ -33,6 +35,7 @@ export interface SessionEvents {
   readonly compileState: (state: CompileState) => void;
   readonly treeChanged: (tree: readonly FileNode[]) => void;
   readonly fileChanged: (relativePath: string) => void;
+  readonly sourcesChanged: () => void;
 }
 
 interface KnownFile {
@@ -42,6 +45,17 @@ interface KnownFile {
 
 function hashOf(text: string | Uint8Array): string {
   return createHash("sha256").update(text).digest("hex");
+}
+
+async function readExistingTextFile(path: string): Promise<DecodedText | null> {
+  try {
+    return await readTextFile(path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export class ProjectSession {
@@ -137,11 +151,21 @@ export class ProjectSession {
     return imported;
   }
 
-  async writeFile(relativePath: string, text: string): Promise<void> {
+  async writeFile(
+    relativePath: string,
+    text: string,
+    baseText: string | null,
+  ): Promise<SaveResult> {
     const absolute = await resolveRealProjectPath(this.root, relativePath);
-    const format = this.#knownFiles.get(relativePath)?.format ?? DEFAULT_TEXT_FORMAT;
+    const disk = await readExistingTextFile(absolute);
+    if (baseText !== null && disk?.text !== baseText && disk?.text !== text) {
+      return "conflict";
+    }
+    const format =
+      disk?.format ?? this.#knownFiles.get(relativePath)?.format ?? DEFAULT_TEXT_FORMAT;
     this.#knownFiles.set(relativePath, { format, hash: hashOf(text) });
     await writeFileAtomic(absolute, encodeText(text, format));
+    return "saved";
   }
 
   setActiveFile(relativePath: string | null): void {
@@ -266,21 +290,43 @@ export class ProjectSession {
       this.#settings = await readProjectSettings(this.root);
     }
     await this.#refreshTree();
+    let sourcesChanged = false;
     for (const relativePath of paths) {
-      await this.#checkPdfChange(relativePath);
-      const known = this.#knownFiles.get(relativePath);
-      if (known === undefined) {
-        continue;
-      }
-      const text = await this.#readTextOrNull(relativePath);
-      if (text === null) {
-        this.#knownFiles.delete(relativePath);
-        continue;
-      }
-      if (hashOf(text) !== known.hash) {
-        this.events.fileChanged(relativePath);
-      }
+      const changed = await this.#detectExternalChange(relativePath);
+      sourcesChanged ||= changed;
     }
+    if (sourcesChanged && this.#isOpen()) {
+      this.events.sourcesChanged();
+    }
+  }
+
+  #isOpen(): boolean {
+    return this.#watcher !== null;
+  }
+
+  async #detectExternalChange(relativePath: string): Promise<boolean> {
+    if (this.#knownPdfs.has(relativePath)) {
+      return this.#checkPdfChange(relativePath);
+    }
+    const known = this.#knownFiles.get(relativePath);
+    if (known === undefined) {
+      return true;
+    }
+    const text = await this.#readTextOrNull(relativePath);
+    if (text === null) {
+      this.#knownFiles.delete(relativePath);
+      return true;
+    }
+    if (this.#knownFiles.get(relativePath) !== known) {
+      return false;
+    }
+    const hash = hashOf(text);
+    if (hash === known.hash) {
+      return false;
+    }
+    this.#knownFiles.set(relativePath, { format: known.format, hash });
+    this.events.fileChanged(relativePath);
+    return true;
   }
 
   async #refreshTree(): Promise<void> {
@@ -291,20 +337,23 @@ export class ProjectSession {
     }
   }
 
-  async #checkPdfChange(relativePath: string): Promise<void> {
+  async #checkPdfChange(relativePath: string): Promise<boolean> {
     const known = this.#knownPdfs.get(relativePath);
     if (known === undefined) {
-      return;
+      return false;
     }
     try {
       const absolute = await resolveRealProjectPath(this.root, relativePath);
       const hash = hashOf(new Uint8Array(await readFile(absolute)));
-      if (hash !== known) {
-        this.#knownPdfs.set(relativePath, hash);
-        this.events.fileChanged(relativePath);
+      if (hash === known) {
+        return false;
       }
+      this.#knownPdfs.set(relativePath, hash);
+      this.events.fileChanged(relativePath);
+      return true;
     } catch {
       this.#knownPdfs.delete(relativePath);
+      return true;
     }
   }
 }

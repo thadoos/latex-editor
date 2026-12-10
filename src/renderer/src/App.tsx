@@ -62,6 +62,41 @@ function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
   actions[command]();
 }
 
+function ConflictBanner() {
+  const workspace = useWorkspace();
+  const { conflictPaths } = useWorkspaceSnapshot();
+  const path = [...conflictPaths].at(0);
+
+  if (path === undefined) {
+    return null;
+  }
+  return (
+    <div className="error-banner" role="alert">
+      <span>{path} changed on disk while you had unsaved edits.</span>
+      <div className="error-banner__actions">
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            void workspace.reloadFromDisk(path);
+          }}
+        >
+          Reload from disk
+        </button>
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            void workspace.keepMine(path);
+          }}
+        >
+          Keep my version
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ProjectWorkspace() {
   const workspace = useWorkspace();
   const { layout, error, settings, dialog } = useWorkspaceSnapshot();
@@ -148,6 +183,7 @@ function ProjectWorkspace() {
       )}
       <div className="main">
         <Toolbar />
+        <ConflictBanner />
         {error !== null && (
           <div className="error-banner" role="alert">
             <span>{error}</span>

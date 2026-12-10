@@ -1,8 +1,9 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, BrowserWindow, nativeTheme, session, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, nativeTheme, session, type WebContents } from "electron";
 import { APP_ORIGIN } from "./app-path";
 import { handleAppProtocol, registerAppScheme } from "./app-protocol";
+import { guardWindowClose } from "./close-guard";
 import { buildContentSecurityPolicy } from "./csp";
 import { registerIpc, type IpcHandle } from "./ipc";
 import { installApplicationMenu } from "./menu";
@@ -14,6 +15,7 @@ import { IpcChannel, type SidebarStyle } from "../shared/api";
 
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
 const rendererUrl = devServerUrl ?? `${APP_ORIGIN}/index.html`;
+let isQuitting = false;
 
 function applyDevServerContentSecurityPolicy(): void {
   const contentSecurityPolicy = buildContentSecurityPolicy({ devServer: true });
@@ -49,7 +51,25 @@ function windowChrome(style: SidebarStyle): Electron.BrowserWindowConstructorOpt
   return { backgroundColor: nativeTheme.shouldUseDarkColors ? "#1d1d20" : "#f6f6f4" };
 }
 
-function createMainWindow(sidebarStyle: SidebarStyle): void {
+async function confirmDiscard(
+  window: BrowserWindow,
+  unsaved: readonly string[] | null,
+): Promise<boolean> {
+  const { response } = await dialog.showMessageBox(window, {
+    type: "warning",
+    buttons: ["Cancel", "Discard edits"],
+    defaultId: 0,
+    cancelId: 0,
+    message: "Some edits could not be saved.",
+    detail:
+      unsaved === null
+        ? "The editor is not responding, so recent edits may be lost."
+        : unsaved.join("\n"),
+  });
+  return response === 1;
+}
+
+function createMainWindow(sidebarStyle: SidebarStyle, ipc: IpcHandle): void {
   const window = new BrowserWindow({
     width: 1360,
     height: 860,
@@ -74,6 +94,18 @@ function createMainWindow(sidebarStyle: SidebarStyle): void {
       event.preventDefault();
     }
   });
+  guardWindowClose({
+    window,
+    flush: () => ipc.requestFlush(window.webContents),
+    confirmDiscard: (unsaved) => confirmDiscard(window, unsaved),
+    isQuitting: () => isQuitting,
+    quit: () => {
+      app.quit();
+    },
+    cancelQuit: () => {
+      isQuitting = false;
+    },
+  });
   void window.loadURL(rendererUrl);
 }
 
@@ -83,6 +115,10 @@ app.on("web-contents-created", (_event, contents) => {
   contents.on("will-attach-webview", (event) => {
     event.preventDefault();
   });
+});
+
+app.on("before-quit", () => {
+  isQuitting = true;
 });
 
 app.on("window-all-closed", () => {
@@ -142,10 +178,10 @@ void app.whenReady().then(async () => {
   } else {
     applyDevServerContentSecurityPolicy();
   }
-  createMainWindow(settings.current.sidebarStyle);
+  createMainWindow(settings.current.sidebarStyle, ipc);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow(settings.current.sidebarStyle);
+      createMainWindow(settings.current.sidebarStyle, ipc);
     }
   });
 });

@@ -39,7 +39,8 @@ export function decodeText(bytes: Uint8Array): DecodedText {
 
 export function encodeText(text: string, format: TextFormat): Buffer {
   const withLineEndings = format.lineEnding === "\r\n" ? text.replace(/\r?\n/g, "\r\n") : text;
-  const body = Buffer.from(withLineEndings, format.encoding === "latin1" ? "latin1" : "utf8");
+  const fitsLatin1 = format.encoding === "latin1" && !/[\u0100-\uffff]/.test(withLineEndings);
+  const body = Buffer.from(withLineEndings, fitsLatin1 ? "latin1" : "utf8");
   return format.bom ? Buffer.concat([UTF8_BOM, body]) : body;
 }
 

@@ -1,0 +1,213 @@
+import type { Transaction, TransactionSpec, EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LatexAppApi, ProjectInfo, SaveResult } from "../../../shared/api";
+import { AUTOSAVE_DELAY_MS, Workspace } from "./workspace";
+
+const PROJECT: ProjectInfo = { root: "/project", name: "project", tree: [], autoCompile: true };
+const PATH = "main.tex";
+
+function fakeView() {
+  const view = {
+    state: null as unknown as EditorState,
+    setState(state: EditorState) {
+      view.state = state;
+    },
+    dispatch(spec: TransactionSpec) {
+      const transaction: Transaction = view.state.update(spec);
+      view.state = transaction.state;
+      const update = {
+        docChanged: transaction.docChanged,
+        state: transaction.state,
+        transactions: [transaction],
+      };
+      for (const listener of view.state.facet(EditorView.updateListener)) {
+        listener(update as unknown as Parameters<typeof listener>[0]);
+      }
+    },
+    focus() {
+      return undefined;
+    },
+  };
+  return view;
+}
+
+async function openWorkspace() {
+  const disk = new Map([[PATH, "one"]]);
+  let notifyFileChanged: (path: string) => void = () => undefined;
+  const writeFile = vi.fn(
+    (path: string, text: string, baseText: string | null): Promise<SaveResult> => {
+      if (baseText !== null && disk.get(path) !== baseText) {
+        return Promise.resolve("conflict");
+      }
+      disk.set(path, text);
+      return Promise.resolve("saved");
+    },
+  );
+  const unsubscribe = () => () => undefined;
+  const installUpdate = vi.fn();
+  const api = {
+    onCompileState: unsubscribe,
+    onTreeChanged: unsubscribe,
+    onSourcesChanged: unsubscribe,
+    onTexStatus: unsubscribe,
+    onUpdateStatus: unsubscribe,
+    onProjectOpened: unsubscribe,
+    onFlushRequest: unsubscribe,
+    installUpdate,
+    onFileChanged: (listener: (path: string) => void) => {
+      notifyFileChanged = listener;
+      return () => undefined;
+    },
+    getSettings: () => Promise.resolve({ projectLayouts: {} }),
+    getUpdateStatus: () => Promise.resolve(null),
+    getTexStatus: () => Promise.resolve({ state: "missing" }),
+    updateSettings: () => Promise.resolve({ projectLayouts: {} }),
+    openProject: () => Promise.resolve(PROJECT),
+    readFile: (path: string) => Promise.resolve(disk.get(path)),
+    writeFile,
+    readIndex: () => Promise.resolve(null),
+    setActiveFile: () => undefined,
+    requestCompile: () => undefined,
+  };
+  const workspace = new Workspace(api as unknown as LatexAppApi);
+  const view = fakeView();
+  await workspace.openProject();
+  await workspace.openFile(PATH, "permanent");
+  workspace.attachView(view as unknown as EditorView);
+
+  return {
+    workspace,
+    disk,
+    writeFile,
+    installUpdate,
+    text: () => view.state.doc.toString(),
+    type: (text: string) => {
+      workspace.insertText(text);
+    },
+    changeOnDisk: async (text: string) => {
+      disk.set(PATH, text);
+      notifyFileChanged(PATH);
+      await vi.advanceTimersByTimeAsync(0);
+    },
+    autosave: () => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS),
+    conflicts: () => [...workspace.getSnapshot().conflictPaths],
+  };
+}
+
+describe("Workspace external changes", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reloads a clean buffer", async () => {
+    const editor = await openWorkspace();
+
+    await editor.changeOnDisk("external");
+
+    expect(editor.text()).toBe("external");
+    expect(editor.conflicts()).toEqual([]);
+  });
+
+  it("flags a conflict and stops autosaving when the buffer is dirty", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+
+    await editor.changeOnDisk("external");
+    editor.type("more ");
+    await editor.autosave();
+
+    expect(editor.conflicts()).toEqual([PATH]);
+    expect(editor.disk.get(PATH)).toBe("external");
+  });
+
+  it("flags a conflict when a save finds the disk changed first", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    editor.disk.set(PATH, "external");
+
+    await editor.autosave();
+
+    expect(editor.conflicts()).toEqual([PATH]);
+    expect(editor.disk.get(PATH)).toBe("external");
+  });
+
+  it("keeps a conflicted tab open", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    await editor.changeOnDisk("external");
+
+    await editor.workspace.closeFile(PATH);
+
+    expect(editor.workspace.getSnapshot().openPaths).toEqual([PATH]);
+  });
+
+  it("overwrites the disk when the user keeps their version", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    await editor.changeOnDisk("external");
+
+    await editor.workspace.keepMine(PATH);
+
+    expect(editor.disk.get(PATH)).toBe("mine one");
+    expect(editor.conflicts()).toEqual([]);
+  });
+
+  it("discards the buffer when the user reloads from disk", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    await editor.changeOnDisk("external");
+
+    await editor.workspace.reloadFromDisk(PATH);
+
+    expect(editor.text()).toBe("external");
+    expect(editor.conflicts()).toEqual([]);
+    expect(editor.disk.get(PATH)).toBe("external");
+  });
+});
+
+describe("Workspace closing", () => {
+  it("saves pending edits without waiting for the autosave delay", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+
+    await expect(editor.workspace.flushForClose()).resolves.toEqual([]);
+
+    expect(editor.disk.get(PATH)).toBe("mine one");
+  });
+
+  it("reports the files it could not save", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    editor.disk.set(PATH, "external");
+
+    await expect(editor.workspace.flushForClose()).resolves.toEqual([PATH]);
+
+    expect(editor.disk.get(PATH)).toBe("external");
+  });
+
+  it("saves before installing an update", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+
+    await editor.workspace.installUpdate();
+
+    expect(editor.disk.get(PATH)).toBe("mine one");
+    expect(editor.installUpdate).toHaveBeenCalled();
+  });
+
+  it("does not install an update while edits cannot be saved", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    editor.disk.set(PATH, "external");
+
+    await editor.workspace.installUpdate();
+
+    expect(editor.installUpdate).not.toHaveBeenCalled();
+    expect(editor.workspace.getSnapshot().error).toContain(PATH);
+  });
+});

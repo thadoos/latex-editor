@@ -565,6 +565,12 @@ input {
   color: var(--danger);
 }
 
+.error-banner__actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
 .workspace {
   flex: 1;
   display: grid;

@@ -26,6 +26,11 @@ describe("decodeText and encodeText", () => {
     const { format } = decodeText(Buffer.from("a\r\n"));
     expect(encodeText("a\nb\n", format).toString()).toBe("a\r\nb\r\n");
   });
+
+  it("falls back to utf-8 for characters latin-1 cannot hold", () => {
+    const encoded = encodeText("€", { encoding: "latin1", bom: false, lineEnding: "\n" });
+    expect(encoded).toEqual(Buffer.from("€", "utf8"));
+  });
 });
 
 describe("writeFileAtomic", () => {
