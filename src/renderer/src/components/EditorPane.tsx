@@ -1,7 +1,10 @@
 import { EditorView } from "@codemirror/view";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { isPdf } from "../workspace/workspace";
+import { openEditorFind, stepEditorFind } from "../find/editor-find";
+import { findRegistry } from "../find/find-registry";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
+import { EditorFindBar } from "./find/EditorFindBar";
 import { PdfFileView } from "./PdfFileView";
 
 const LAST_TAB_SHORTCUT = 9;
@@ -41,7 +44,21 @@ export function EditorPane() {
     }
     const view = new EditorView({ parent: host });
     workspace.attachView(view);
+    const unregister = findRegistry.register({
+      kind: "editor",
+      element: host,
+      open: () => {
+        openEditorFind(view);
+      },
+      next: () => {
+        stepEditorFind(view, false);
+      },
+      previous: () => {
+        stepEditorFind(view, true);
+      },
+    });
     return () => {
+      unregister();
       workspace.attachView(null);
       view.destroy();
     };
@@ -129,6 +146,7 @@ export function EditorPane() {
           ref={hostRef}
           hidden={activePath === null || isPdf(activePath)}
         />
+        <EditorFindBar />
         {openPaths.filter(isPdf).map((path) => (
           <PdfFileView key={path} path={path} hidden={path !== activePath} />
         ))}

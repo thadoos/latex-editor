@@ -21,6 +21,7 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { editorFindExtension } from "../find/editor-find";
 import { latexCompletionSource, type IndexGetter } from "./completions";
 
 export const externalReload = Annotation.define<boolean>();
@@ -111,6 +112,7 @@ export function latexExtensions({ onDocChanged, getIndex, syncToPdf }: EditorHoo
     bracketMatching(),
     highlightActiveLine(),
     highlightSelectionMatches(),
+    editorFindExtension(),
     EditorView.lineWrapping,
     StreamLanguage.define(stex),
     syntaxHighlighting(latexHighlight),

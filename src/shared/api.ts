@@ -120,7 +120,8 @@ export type MenuCommand =
   | "view-split"
   | "view-preview"
   | "sync-to-pdf"
-  | "find-in-project";
+  | "find-in-project"
+  | "find";
 
 export interface UpdateStatus {
   readonly state:

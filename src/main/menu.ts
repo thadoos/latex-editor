@@ -90,6 +90,7 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
         { role: "delete" },
         { role: "selectAll" },
         { type: "separator" },
+        command("Find…", "find", "CmdOrCtrl+F"),
         command("Find in Project…", "find-in-project", "CmdOrCtrl+Shift+F"),
       ],
     },

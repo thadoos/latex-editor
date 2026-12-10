@@ -12,6 +12,7 @@ import { TexSetup } from "./components/TexSetup";
 import { Toolbar } from "./components/Toolbar";
 import { UpdateToast } from "./components/UpdateToast";
 import { Welcome } from "./components/Welcome";
+import { findRegistry } from "./find/find-registry";
 import type { Workspace } from "./workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
 
@@ -59,6 +60,11 @@ function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
       workspace.setLayout({ viewMode: "preview" });
     },
     "sync-to-pdf": () => void workspace.syncToPdf(),
+    find: () => {
+      if (workspace.getSnapshot().dialog === null) {
+        findRegistry.current()?.open();
+      }
+    },
     "find-in-project": () => {
       if (workspace.getSnapshot().project !== null) {
         workspace.setDialog("search");
@@ -245,6 +251,14 @@ export function App() {
       if (modifier && event.key.toLowerCase() === "s") {
         event.preventDefault();
         void workspace.saveAllAndCompile();
+        return;
+      }
+      if (modifier && event.key.toLowerCase() === "g" && !event.defaultPrevented) {
+        const target = workspace.getSnapshot().dialog === null ? findRegistry.current() : null;
+        if (target !== null) {
+          event.preventDefault();
+          (event.shiftKey ? target.previous : target.next)();
+        }
         return;
       }
       const digit = /^Digit([1-9])$/.exec(event.code);
