@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Workspace } from "./workspace/workspace";
 import { WorkspaceContext } from "./workspace/workspace-context";
+import "@fontsource-variable/inter/opsz.css";
 import "./styles.css";
 
 const container = document.getElementById("root");
