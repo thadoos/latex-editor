@@ -44,7 +44,6 @@ export function TabSwitcherPopup({ onDismiss }: TabSwitcherPopupProps) {
     <PopupPanel
       label="Switch tab"
       closeLabel="Close tab switcher"
-      divided
       onKeyDown={onKeyDown}
       onDismiss={onDismiss}
       footer={

@@ -2389,6 +2389,11 @@ input {
   font-size: 11.5px;
 }
 
+.search-panel:has(.search-panel__title) .search-panel__footer {
+  padding-top: 4px;
+  border-top: none;
+}
+
 .search-panel__footer kbd {
   display: inline-block;
   min-width: 18px;
