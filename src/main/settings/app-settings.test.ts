@@ -22,6 +22,12 @@ describe("parseAppSettings", () => {
     expect(sanitiseSettingsPatch({ scrollSync: false })).toEqual({ scrollSync: false });
   });
 
+  it("turns vim mode on only when explicitly enabled", () => {
+    expect(parseAppSettings("{}").vimMode).toBe(false);
+    expect(parseAppSettings('{"vimMode":true}').vimMode).toBe(true);
+    expect(sanitiseSettingsPatch({ vimMode: true })).toEqual({ vimMode: true });
+  });
+
   it("keeps valid values and replaces invalid ones with defaults", () => {
     const parsed = parseAppSettings(
       JSON.stringify({
@@ -50,6 +56,7 @@ describe("parseAppSettings", () => {
       sidebarStyle: "translucent",
       sidebarCollapsed: false,
       scrollSync: true,
+      vimMode: false,
       editorFontSize: 13,
       updateChannel: "beta",
       recentProjects: ["/a", "/b"],

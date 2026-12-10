@@ -1,6 +1,7 @@
 import type { AppSettings, LatexAppApi } from "../../../shared/api";
 
-export type SettingId = "theme" | "sidebar-style" | "scroll-sync" | "tex-source" | "update-channel";
+export type SettingId =
+  "theme" | "sidebar-style" | "scroll-sync" | "vim-mode" | "tex-source" | "update-channel";
 
 export interface SettingActions {
   readonly updateSettings: (patch: Parameters<LatexAppApi["updateSettings"]>[0]) => void;
@@ -123,8 +124,22 @@ const SCROLL_SYNC = defineSetting<"on" | "off">({
   },
 });
 
+const VIM_MODE = defineSetting<"on" | "off">({
+  id: "vim-mode",
+  label: "Vim Mode",
+  hint: "Edit with Vim keys. :w saves and compiles, :q closes the tab.",
+  options: [
+    { value: "on", label: "On" },
+    { value: "off", label: "Off" },
+  ],
+  value: (settings) => (settings.vimMode ? "on" : "off"),
+  apply: (value, actions) => {
+    actions.updateSettings({ vimMode: value === "on" });
+  },
+});
+
 export function settingDefinitions(platform: string): readonly SettingDefinition[] {
   return platform === "darwin"
-    ? [THEME, SIDEBAR_STYLE, SCROLL_SYNC, TEX_SOURCE, UPDATE_CHANNEL]
-    : [THEME, SCROLL_SYNC, TEX_SOURCE, UPDATE_CHANNEL];
+    ? [THEME, SIDEBAR_STYLE, SCROLL_SYNC, VIM_MODE, TEX_SOURCE, UPDATE_CHANNEL]
+    : [THEME, SCROLL_SYNC, VIM_MODE, TEX_SOURCE, UPDATE_CHANNEL];
 }

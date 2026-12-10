@@ -87,6 +87,7 @@ export interface AppSettings {
   readonly sidebarStyle: SidebarStyle;
   readonly sidebarCollapsed: boolean;
   readonly scrollSync: boolean;
+  readonly vimMode: boolean;
   readonly editorFontSize: number;
   readonly updateChannel: UpdateChannel;
   readonly recentProjects: readonly string[];
@@ -222,6 +223,7 @@ export interface LatexAppApi {
         | "sidebarStyle"
         | "sidebarCollapsed"
         | "scrollSync"
+        | "vimMode"
         | "editorFontSize"
         | "updateChannel"
         | "projectLayouts"

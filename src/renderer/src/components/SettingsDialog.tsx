@@ -3,6 +3,7 @@ import type { AppSettings } from "../../../shared/api";
 import type { WorkspaceDialog } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { AppearanceSection } from "./settings/AppearanceSection";
+import { EditorSection } from "./settings/EditorSection";
 import { SETTINGS_SECTIONS, type SettingsSectionId } from "./settings/sections";
 import { SettingsNav } from "./settings/SettingsNav";
 import { ShortcutsSection } from "./settings/ShortcutsSection";
@@ -24,6 +25,8 @@ function SectionContent({
   switch (section) {
     case "appearance":
       return <AppearanceSection settings={settings} />;
+    case "editor":
+      return <EditorSection settings={settings} />;
     case "tex":
       return <TexSection settings={settings} />;
     case "updates":

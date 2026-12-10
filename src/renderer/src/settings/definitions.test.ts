@@ -9,6 +9,7 @@ const SETTINGS: AppSettings = {
   sidebarStyle: "opaque",
   sidebarCollapsed: false,
   scrollSync: true,
+  vimMode: false,
   editorFontSize: 13,
   updateChannel: "beta",
   recentProjects: [],
@@ -35,6 +36,7 @@ describe("settingDefinitions", () => {
       "theme",
       "sidebar-style",
       "scroll-sync",
+      "vim-mode",
       "tex-source",
       "update-channel",
     ]);
@@ -44,6 +46,7 @@ describe("settingDefinitions", () => {
     expect(settingDefinitions(platform).map((setting) => setting.id)).toEqual([
       "theme",
       "scroll-sync",
+      "vim-mode",
       "tex-source",
       "update-channel",
     ]);
@@ -55,6 +58,7 @@ describe("settingDefinitions", () => {
     ["tex-source", ["auto", "custom", "managed"]],
     ["update-channel", ["beta", "stable"]],
     ["scroll-sync", ["off", "on"]],
+    ["vim-mode", ["off", "on"]],
   ])("offers the choices for %s", (id, values) => {
     expect(
       definition(id)
@@ -68,6 +72,7 @@ describe("settingDefinitions", () => {
     ["sidebar-style", "opaque"],
     ["tex-source", "managed"],
     ["update-channel", "beta"],
+    ["vim-mode", "off"],
   ])("reads the current value of %s", (id, value) => {
     expect(definition(id).value(SETTINGS)).toBe(value);
   });
@@ -80,6 +85,8 @@ describe("settingDefinitions", () => {
     ["update-channel", "stable", { updateChannel: "stable" }],
     ["scroll-sync", "off", { scrollSync: false }],
     ["scroll-sync", "on", { scrollSync: true }],
+    ["vim-mode", "on", { vimMode: true }],
+    ["vim-mode", "off", { vimMode: false }],
   ])("saves %s set to %s", (id, value, patch) => {
     const actions = apply(id, value);
 

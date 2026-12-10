@@ -11,6 +11,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   sidebarStyle: "translucent",
   sidebarCollapsed: false,
   scrollSync: true,
+  vimMode: false,
   editorFontSize: DEFAULT_EDITOR_FONT_SIZE,
   updateChannel: "stable",
   recentProjects: [],
@@ -78,6 +79,7 @@ export function parseAppSettings(json: string): AppSettings {
     sidebarStyle: pick(record.sidebarStyle, SIDEBAR_STYLES, DEFAULT_APP_SETTINGS.sidebarStyle),
     sidebarCollapsed: record.sidebarCollapsed === true,
     scrollSync: record.scrollSync !== false,
+    vimMode: record.vimMode === true,
     editorFontSize: clampEditorFontSize(record.editorFontSize),
     updateChannel: pick(record.updateChannel, CHANNELS, DEFAULT_APP_SETTINGS.updateChannel),
     recentProjects: Array.isArray(record.recentProjects)
@@ -97,6 +99,7 @@ export type RendererSettingsPatch = Partial<
     | "sidebarStyle"
     | "sidebarCollapsed"
     | "scrollSync"
+    | "vimMode"
     | "editorFontSize"
     | "updateChannel"
     | "projectLayouts"
@@ -126,6 +129,9 @@ export function sanitiseSettingsPatch(patch: unknown): RendererSettingsPatch {
   }
   if ("scrollSync" in record) {
     result.scrollSync = merged.scrollSync;
+  }
+  if ("vimMode" in record) {
+    result.vimMode = merged.vimMode;
   }
   if ("editorFontSize" in record) {
     result.editorFontSize = merged.editorFontSize;
