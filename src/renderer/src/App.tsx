@@ -13,6 +13,7 @@ import { Toolbar } from "./components/Toolbar";
 import { UpdateToast } from "./components/UpdateToast";
 import { Welcome } from "./components/Welcome";
 import { findRegistry } from "./find/find-registry";
+import { DEFAULT_LAYOUT } from "./workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
 
 const SIDEBAR_RANGE = [160, 420] as const;
@@ -176,6 +177,9 @@ function ProjectWorkspace() {
                 workspace.setLayout({
                   editorFraction: clamp(layout.editorFraction + direction * 0.04, EDITOR_RANGE),
                 });
+              }}
+              onReset={() => {
+                workspace.setLayout({ editorFraction: DEFAULT_LAYOUT.editorFraction });
               }}
             />
           ) : (

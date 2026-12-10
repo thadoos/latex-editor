@@ -4,9 +4,10 @@ interface SplitterProps {
   readonly label: string;
   readonly onMove: (clientX: number) => void;
   readonly onStep: (direction: -1 | 1) => void;
+  readonly onReset?: () => void;
 }
 
-export function Splitter({ label, onMove, onStep }: SplitterProps) {
+export function Splitter({ label, onMove, onStep, onReset }: SplitterProps) {
   const dragging = useRef(false);
 
   return (
@@ -16,6 +17,7 @@ export function Splitter({ label, onMove, onStep }: SplitterProps) {
       aria-orientation="vertical"
       aria-label={label}
       tabIndex={0}
+      onDoubleClick={onReset}
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
         dragging.current = true;
         event.currentTarget.setPointerCapture(event.pointerId);
