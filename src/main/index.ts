@@ -53,7 +53,7 @@ function createMainWindow(sidebarStyle: SidebarStyle): void {
   const window = new BrowserWindow({
     width: 1360,
     height: 860,
-    minWidth: 720,
+    minWidth: 480,
     minHeight: 480,
     show: false,
     ...windowChrome(sidebarStyle),

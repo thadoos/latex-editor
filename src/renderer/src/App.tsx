@@ -121,7 +121,7 @@ function ProjectWorkspace() {
       style={{
         gridTemplateColumns: collapsed
           ? "minmax(0, 1fr)"
-          : `${String(layout.sidebarWidth)}px ${String(SPLITTER_WIDTH)}px minmax(0, 1fr)`,
+          : `min(${String(layout.sidebarWidth)}px, 50vw) ${String(SPLITTER_WIDTH)}px minmax(0, 1fr)`,
       }}
     >
       {collapsed && <div className="sidenav-hotzone" aria-hidden="true" onPointerEnter={peek} />}
