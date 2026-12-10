@@ -13,6 +13,7 @@ import {
   parseViewOutput,
   toProjectFile,
 } from "./synctex";
+import { buildSyncMap } from "./synctex-map";
 
 describe("parseViewOutput", () => {
   it("returns boxes on the first result page with top-left y", () => {
@@ -123,5 +124,8 @@ describe.skipIf(tex === null)("SyncTeX round trip", () => {
             box.y + box.height / 2,
           );
     expect(location).toEqual({ file: "chapters/part.tex", line: 3 });
+
+    const map = await buildSyncMap(root, outcome.synctex ?? new Uint8Array());
+    expect(map?.["chapters/part.tex"]?.map((anchor) => anchor.line)).toContain(3);
   }, 60_000);
 });

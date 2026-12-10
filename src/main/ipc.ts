@@ -258,7 +258,7 @@ export function registerIpc({
     ),
   );
 
-  handle(IpcChannel.readPdf, () => session?.lastGoodPdf ?? null);
+  handle(IpcChannel.readPdf, () => session?.preview ?? null);
 
   handle(IpcChannel.readLog, () => session?.lastLog ?? "");
 

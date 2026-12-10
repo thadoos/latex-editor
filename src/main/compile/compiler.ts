@@ -21,6 +21,7 @@ export interface CompileOutcome {
   readonly message: string | null;
   readonly pdf: Uint8Array | null;
   readonly synctexPdfPath?: string;
+  readonly synctex?: Uint8Array;
   readonly log: string;
   readonly problems: readonly Problem[];
 }
@@ -261,7 +262,10 @@ export class Compiler {
     }
   }
 
-  async #snapshotSynctex(jobName: string, pdf: Buffer): Promise<string | null> {
+  async #snapshotSynctex(
+    jobName: string,
+    pdf: Buffer,
+  ): Promise<{ readonly synctexPdfPath: string; readonly synctex: Uint8Array } | null> {
     const snapshotDir = join(this.buildDir, SYNCTEX_SNAPSHOT_DIR);
     try {
       await ensureRealDirectory(snapshotDir);
@@ -278,7 +282,7 @@ export class Compiler {
         await rm(path, { force: true });
         await writeFile(path, bytes, { flag: "wx" });
       }
-      return pdfPath;
+      return { synctexPdfPath: pdfPath, synctex };
     } catch {
       return null;
     }
@@ -320,9 +324,9 @@ export class Compiler {
       };
     }
     this.#lastRunSucceeded = true;
-    const synctexPdfPath = await this.#snapshotSynctex(jobName, pdf);
+    const snapshot = await this.#snapshotSynctex(jobName, pdf);
     return {
-      ...(synctexPdfPath === null ? {} : { synctexPdfPath }),
+      ...snapshot,
       status: problems.length > 0 || hasWarnings(log) ? "warnings" : "success",
       rootFile,
       durationMs,

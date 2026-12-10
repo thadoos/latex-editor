@@ -14,6 +14,7 @@ import {
   type TexStatus,
   type UpdateStatus,
   type Unsubscribe,
+  type PreviewDocument,
 } from "../shared/api";
 
 function subscribe(channel: string, listener: (payload: unknown) => void): Unsubscribe {
@@ -39,7 +40,7 @@ const api: LatexAppApi = {
   requestCompile: (options) => {
     ipcRenderer.send(IpcChannel.requestCompile, options?.force === true);
   },
-  readPdf: () => ipcRenderer.invoke(IpcChannel.readPdf) as Promise<Uint8Array | null>,
+  readPdf: () => ipcRenderer.invoke(IpcChannel.readPdf) as Promise<PreviewDocument | null>,
   readPdfFile: (path) => ipcRenderer.invoke(IpcChannel.readPdfFile, path) as Promise<Uint8Array>,
   createEntry: (parentDir, name, kind) =>
     ipcRenderer.invoke(IpcChannel.createEntry, parentDir, name, kind) as Promise<string>,

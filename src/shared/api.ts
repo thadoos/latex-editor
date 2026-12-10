@@ -140,6 +140,11 @@ export interface SyncAnchor {
 
 export type SyncMap = Readonly<Record<string, readonly SyncAnchor[]>>;
 
+export interface PreviewDocument {
+  readonly pdf: Uint8Array;
+  readonly syncMap: SyncMap | null;
+}
+
 export interface SyncTexBox {
   readonly page: number;
   readonly x: number;
@@ -170,7 +175,7 @@ export interface LatexAppApi {
   writeFile(path: string, content: string, baseText: string | null): Promise<SaveResult>;
   setActiveFile(path: string | null): void;
   requestCompile(options?: { readonly force: boolean }): void;
-  readPdf(): Promise<Uint8Array | null>;
+  readPdf(): Promise<PreviewDocument | null>;
   readPdfFile(path: string): Promise<Uint8Array>;
   createEntry(parentDir: string, name: string, kind: "file" | "directory"): Promise<string>;
   importFiles(files: readonly File[], targetDir: string): Promise<string[]>;

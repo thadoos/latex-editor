@@ -48,9 +48,9 @@ export function PreviewPane() {
     }
     const version = compile.pdfVersion;
     loadedVersion.current = version;
-    void window.latexApp.readPdf().then((bytes) => {
-      if (bytes !== null && previewRef.current === preview && loadedVersion.current === version) {
-        return preview.load(bytes);
+    void window.latexApp.readPdf().then((result) => {
+      if (result !== null && previewRef.current === preview && loadedVersion.current === version) {
+        return preview.load(result.pdf);
       }
       return undefined;
     });

@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import type {
   CompileState,
   FileNode,
+  PreviewDocument,
   ProjectIndexData,
   ProjectInfo,
   SaveResult,
@@ -14,6 +15,7 @@ import { isEditable } from "../../shared/file-types";
 import { Compiler } from "../compile/compiler";
 import { CompileScheduler } from "../compile/scheduler";
 import { forwardSearch, inverseSearch, type SourceLocation } from "../compile/synctex";
+import { buildSyncMap } from "../compile/synctex-map";
 import { listInstalledPackages } from "../tex/installed-packages";
 import type { TexInstall } from "../tex/locate";
 import { findPackageForFile, installPackage } from "../tex/tlmgr";
@@ -71,7 +73,7 @@ export class ProjectSession {
   #knownFiles = new Map<string, KnownFile>();
   #knownPdfs = new Map<string, string>();
   #watcher: ProjectWatcher | null = null;
-  #lastGoodPdf: Uint8Array | null = null;
+  #preview: PreviewDocument | null = null;
   #synctexPdf: string | null = null;
   #forceNextCompile = false;
   #compileState: CompileState = {
@@ -241,7 +243,11 @@ export class ProjectSession {
   }
 
   get lastGoodPdf(): Uint8Array | null {
-    return this.#lastGoodPdf;
+    return this.#preview?.pdf ?? null;
+  }
+
+  get preview(): PreviewDocument | null {
+    return this.#preview;
   }
 
   close(): void {
@@ -285,7 +291,9 @@ export class ProjectSession {
         },
       });
       if (outcome.pdf !== null) {
-        this.#lastGoodPdf = outcome.pdf;
+        const syncMap =
+          outcome.synctex === undefined ? null : await buildSyncMap(this.root, outcome.synctex);
+        this.#preview = { pdf: outcome.pdf, syncMap };
         this.#synctexPdf = outcome.synctexPdfPath ?? null;
       }
       this.#lastLog = outcome.log;
