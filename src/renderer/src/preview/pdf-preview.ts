@@ -329,11 +329,15 @@ export class PdfPreview {
   }
 
   zoomIn(): void {
-    this.#front.viewer.increaseScale();
+    this.#scaleAroundCentre((viewer) => {
+      viewer.increaseScale();
+    });
   }
 
   zoomOut(): void {
-    this.#front.viewer.decreaseScale();
+    this.#scaleAroundCentre((viewer) => {
+      viewer.decreaseScale();
+    });
   }
 
   zoom(action: ZoomAction): void {
@@ -350,7 +354,9 @@ export class PdfPreview {
   }
 
   fitWidth(): void {
-    this.#front.viewer.currentScaleValue = FIT_WIDTH;
+    this.#scaleAroundCentre((viewer) => {
+      viewer.currentScaleValue = FIT_WIDTH;
+    });
   }
 
   goToPage(pageNumber: number): void {
@@ -519,12 +525,38 @@ export class PdfPreview {
     this.#restoreAnchor(layer, anchor);
   }
 
+  #scaleAroundCentre(scale: (viewer: PDFViewer) => void): void {
+    const layer = this.#front;
+    const anchor = this.#centreAnchor(layer);
+    scale(layer.viewer);
+    this.#restoreAnchor(layer, anchor);
+  }
+
+  #centreAnchor(layer: Layer): ZoomAnchor | null {
+    if (layer.loaded === null) {
+      return null;
+    }
+    const pageView = layer.viewer.getPageView(layer.viewer.currentPageNumber - 1) as
+      { readonly div: HTMLElement } | undefined;
+    if (pageView === undefined) {
+      return null;
+    }
+    const view = layer.container.getBoundingClientRect();
+    const clientX = view.left + layer.container.clientWidth / 2;
+    const clientY = view.top + layer.container.clientHeight / 2;
+    return this.#anchorOn(pageView.div, clientX, clientY);
+  }
+
   #anchorAt(layer: Layer, clientX: number, clientY: number): ZoomAnchor | null {
     const target = document.elementFromPoint(clientX, clientY);
     const page = target?.closest<HTMLElement>(".page") ?? null;
     if (page === null || !layer.container.contains(page)) {
       return null;
     }
+    return this.#anchorOn(page, clientX, clientY);
+  }
+
+  #anchorOn(page: HTMLElement, clientX: number, clientY: number): ZoomAnchor {
     const rect = page.getBoundingClientRect();
     return {
       page,

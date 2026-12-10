@@ -3,7 +3,12 @@ import { PdfPreview } from "./pdf-preview";
 
 const viewers: {
   readonly container: { scrollTop: number };
-  readonly viewer: { currentScaleValue: string; increaseScale: Mock; decreaseScale: Mock };
+  readonly viewer: {
+    currentScaleValue: string;
+    increaseScale: Mock;
+    decreaseScale: Mock;
+    getPageView: Mock;
+  };
   render: () => void;
 }[] = [];
 
@@ -35,6 +40,9 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     pagesCount = 0;
     increaseScale = vi.fn();
     decreaseScale = vi.fn();
+    getPageView = vi.fn(() => ({
+      div: { isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0 }) },
+    }));
     readonly container: { scrollTop: number };
     readonly eventBus: EventBus;
     constructor(options: { container: { scrollTop: number }; eventBus: EventBus }) {
@@ -76,6 +84,9 @@ const element = () => ({
   tabIndex: 0,
   scrollTop: 0,
   scrollLeft: 0,
+  clientWidth: 800,
+  clientHeight: 600,
+  getBoundingClientRect: () => ({ left: 0, top: 0 }),
   classList: { toggle: () => undefined },
   append: () => undefined,
   addEventListener: () => undefined,
@@ -153,6 +164,43 @@ describe("PdfPreview.zoom", () => {
     expect(calls("increaseScale")).toEqual([0, 1]);
     expect(calls("decreaseScale")).toEqual([0, 1]);
     expect(front?.currentScaleValue).toBe("page-width");
+  });
+
+  it("keeps the middle of the view in place", async () => {
+    const preview = create();
+    const loading = preview.load(new Uint8Array());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    viewers.forEach(({ render }) => {
+      render();
+    });
+    await loading;
+    const front = viewers[1]?.viewer;
+    const scroller = preview.scroller;
+    let scale = 1;
+    front?.getPageView.mockReturnValue({
+      div: {
+        isConnected: true,
+        getBoundingClientRect: () => ({
+          left: -scroller.scrollLeft,
+          top: -scroller.scrollTop,
+          width: 800 * scale,
+          height: 1000 * scale,
+        }),
+      },
+    });
+    front?.increaseScale.mockImplementation(() => {
+      scale *= 2;
+    });
+    front?.decreaseScale.mockImplementation(() => {
+      scale /= 2;
+    });
+    scroller.scrollTop = 100;
+
+    preview.zoom("in");
+    expect([scroller.scrollLeft, scroller.scrollTop]).toEqual([400, 500]);
+
+    preview.zoom("out");
+    expect([scroller.scrollLeft, scroller.scrollTop]).toEqual([0, 100]);
   });
 
   it("does nothing without a document", () => {
