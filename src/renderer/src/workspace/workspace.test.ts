@@ -1,6 +1,7 @@
 import { undoDepth } from "@codemirror/commands";
 import type { Transaction, TransactionSpec, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { Vim } from "@replit/codemirror-vim";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LatexAppApi, ProjectInfo, SaveResult } from "../../../shared/api";
 import { vimCompartment } from "../editor/vim";
@@ -57,6 +58,7 @@ async function openWorkspace(overrides: { getSettings?: () => Promise<FakeSettin
   );
   const unsubscribe = () => () => undefined;
   const installUpdate = vi.fn();
+  const requestCompile = vi.fn();
   let settings: FakeSettings = { projectLayouts: {}, editorFontSize: 13, vimMode: false };
   const api = {
     onCompileState: unsubscribe,
@@ -84,7 +86,7 @@ async function openWorkspace(overrides: { getSettings?: () => Promise<FakeSettin
     writeFile,
     readIndex: () => Promise.resolve(null),
     setActiveFile: () => undefined,
-    requestCompile: () => undefined,
+    requestCompile,
     syncToSource: () => Promise.resolve({ file: PATH, line: 1 }),
   };
   const workspace = new Workspace(api as unknown as LatexAppApi);
@@ -100,6 +102,7 @@ async function openWorkspace(overrides: { getSettings?: () => Promise<FakeSettin
     disk,
     writeFile,
     installUpdate,
+    requestCompile,
     text: () => view.state.doc.toString(),
     type: (text: string) => {
       workspace.insertText(text);
@@ -402,5 +405,94 @@ describe("Workspace vim mode", () => {
     await loading;
 
     expect(hasVim(view.state)).toBe(true);
+  });
+});
+
+describe("Workspace vim ex commands", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function openWithExCommands() {
+    const defineEx = vi.spyOn(Vim, "defineEx");
+    const editor = await openWorkspace();
+    const ex = async (name: string) => {
+      const command = defineEx.mock.calls.find(([defined]) => defined === name)?.[2] as
+        (() => void) | undefined;
+      if (command === undefined) {
+        throw new Error(`:${name} is not defined`);
+      }
+      command();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { ...editor, ex, openPaths: () => editor.workspace.getSnapshot().openPaths };
+  }
+
+  it("saves and compiles on write", async () => {
+    const editor = await openWithExCommands();
+    editor.type("x");
+    editor.requestCompile.mockClear();
+
+    await editor.ex("write");
+
+    expect(editor.disk.get(PATH)).toBe("xone");
+    expect(editor.requestCompile).toHaveBeenCalled();
+    expect(editor.openPaths()).toEqual([PATH]);
+  });
+
+  it("closes the active tab on quit", async () => {
+    const editor = await openWithExCommands();
+
+    await editor.ex("quit");
+
+    expect(editor.openPaths()).toEqual([]);
+  });
+
+  it("saves and then closes on wq", async () => {
+    const editor = await openWithExCommands();
+    editor.type("x");
+
+    await editor.ex("wq");
+
+    expect(editor.disk.get(PATH)).toBe("xone");
+    expect(editor.openPaths()).toEqual([]);
+  });
+
+  it("keeps a conflicted file open on wq", async () => {
+    const editor = await openWithExCommands();
+    editor.disk.set(PATH, "changed elsewhere");
+    editor.type("x");
+
+    await editor.ex("wq");
+
+    expect(editor.openPaths()).toEqual([PATH]);
+    expect(editor.conflicts()).toEqual([PATH]);
+  });
+
+  it("keeps a file open on wq when it cannot be written", async () => {
+    const editor = await openWithExCommands();
+    editor.writeFile.mockRejectedValue(new Error("denied"));
+    editor.type("x");
+
+    await editor.ex("wq");
+
+    expect(editor.openPaths()).toEqual([PATH]);
+    expect(editor.workspace.getSnapshot().error).toBe("denied");
+  });
+
+  it.each(["write", "quit", "wq"])("does nothing on %s without an active file", async (name) => {
+    const editor = await openWithExCommands();
+    await editor.workspace.closeFile(PATH);
+    editor.requestCompile.mockClear();
+
+    await editor.ex(name);
+
+    expect(editor.requestCompile).not.toHaveBeenCalled();
+    expect(editor.openPaths()).toEqual([]);
   });
 });

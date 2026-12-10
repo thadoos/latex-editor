@@ -19,7 +19,7 @@ import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
 import { createLatexState, externalReload, type EditorHooks } from "../editor/latex-extensions";
-import { vimCompartment, vimExtension } from "../editor/vim";
+import { defineVimCommands, vimCompartment, vimExtension } from "../editor/vim";
 import {
   closeTab,
   openTab,
@@ -132,6 +132,20 @@ export class Workspace {
 
   constructor(private readonly api: LatexAppApi) {
     this.#saver = new DebouncedSaver(AUTOSAVE_DELAY_MS, (path) => this.#save(path));
+    defineVimCommands({
+      write: () => {
+        this.#withActivePath(() => this.saveAllAndCompile());
+      },
+      quit: () => {
+        this.#withActivePath((path) => this.closeFile(path));
+      },
+      writeQuit: () => {
+        this.#withActivePath(async (path) => {
+          await this.saveAllAndCompile();
+          await this.closeFile(path);
+        });
+      },
+    });
     api.onCompileState((compile) => {
       const problemsChanged = compile.problems !== this.#snapshot.compile.problems;
       this.#update({ compile });
@@ -623,6 +637,13 @@ export class Workspace {
 
   dismissError(): void {
     this.#update({ error: null });
+  }
+
+  #withActivePath(action: (path: string) => Promise<void>): void {
+    const { activePath } = this.#snapshot;
+    if (activePath !== null) {
+      void action(activePath);
+    }
   }
 
   #tabs(): Tabs {

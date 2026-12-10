@@ -1,10 +1,22 @@
 import { clearSnippet, closeCompletion } from "@codemirror/autocomplete";
 import { Compartment, Prec, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { CodeMirror, vim } from "@replit/codemirror-vim";
+import { CodeMirror, Vim, vim } from "@replit/codemirror-vim";
 import { EDITOR_FONT_FAMILY } from "./font";
 
 export const vimCompartment = new Compartment();
+
+export interface VimCommands {
+  readonly write: () => void;
+  readonly quit: () => void;
+  readonly writeQuit: () => void;
+}
+
+export function defineVimCommands({ write, quit, writeQuit }: VimCommands): void {
+  Vim.defineEx("write", "w", write);
+  Vim.defineEx("quit", "q", quit);
+  Vim.defineEx("wq", "wq", writeQuit);
+}
 
 export function leavesInsertMode(
   { key, ctrlKey, altKey, metaKey }: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey">,
