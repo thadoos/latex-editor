@@ -49,6 +49,7 @@ async function openWorkspace() {
   );
   const unsubscribe = () => () => undefined;
   const installUpdate = vi.fn();
+  let settings = { projectLayouts: {}, editorFontSize: 13 };
   const api = {
     onCompileState: unsubscribe,
     onTreeChanged: unsubscribe,
@@ -62,10 +63,13 @@ async function openWorkspace() {
       notifyFileChanged = listener;
       return () => undefined;
     },
-    getSettings: () => Promise.resolve({ projectLayouts: {} }),
+    getSettings: () => Promise.resolve(settings),
     getUpdateStatus: () => Promise.resolve(null),
     getTexStatus: () => Promise.resolve({ state: "missing" }),
-    updateSettings: () => Promise.resolve({ projectLayouts: {} }),
+    updateSettings: (patch: Partial<typeof settings>) => {
+      settings = { ...settings, ...patch };
+      return Promise.resolve(settings);
+    },
     openProject: () => Promise.resolve(PROJECT),
     createProject: () => Promise.resolve(PROJECT),
     readFile: (path: string) => Promise.resolve(disk.get(path)),
@@ -294,5 +298,28 @@ describe("Workspace scroll sync events", () => {
     await workspace.syncToSource(1, 0, 0);
     expect(events).toContain("quiet");
     expect(events).not.toContain("jump");
+  });
+});
+
+describe("Workspace editor zoom", () => {
+  it("keeps every step when zoom is repeated", async () => {
+    const { workspace } = await openWorkspace();
+
+    const first = workspace.zoomEditorFont("in");
+    const second = workspace.zoomEditorFont("in");
+
+    expect(workspace.getSnapshot().settings?.editorFontSize).toBe(15);
+    await Promise.all([first, second]);
+    expect(workspace.getSnapshot().settings?.editorFontSize).toBe(15);
+  });
+
+  it("tells scroll sync that the editor is about to reflow", async () => {
+    const { workspace } = await openWorkspace();
+    const events: string[] = [];
+    workspace.onEditorSync((event) => events.push(event));
+
+    workspace.quietEditorSync();
+
+    expect(events).toEqual(["quiet"]);
   });
 });

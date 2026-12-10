@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AppSettings, ProjectLayout } from "../../shared/api";
+import { clampEditorFontSize, DEFAULT_EDITOR_FONT_SIZE } from "../../shared/zoom";
 import { writeFileAtomic } from "../project/text-files";
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -10,6 +11,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   sidebarStyle: "translucent",
   sidebarCollapsed: false,
   scrollSync: true,
+  editorFontSize: DEFAULT_EDITOR_FONT_SIZE,
   updateChannel: "stable",
   recentProjects: [],
   projectLayouts: {},
@@ -76,6 +78,7 @@ export function parseAppSettings(json: string): AppSettings {
     sidebarStyle: pick(record.sidebarStyle, SIDEBAR_STYLES, DEFAULT_APP_SETTINGS.sidebarStyle),
     sidebarCollapsed: record.sidebarCollapsed === true,
     scrollSync: record.scrollSync !== false,
+    editorFontSize: clampEditorFontSize(record.editorFontSize),
     updateChannel: pick(record.updateChannel, CHANNELS, DEFAULT_APP_SETTINGS.updateChannel),
     recentProjects: Array.isArray(record.recentProjects)
       ? record.recentProjects
@@ -94,6 +97,7 @@ export type RendererSettingsPatch = Partial<
     | "sidebarStyle"
     | "sidebarCollapsed"
     | "scrollSync"
+    | "editorFontSize"
     | "updateChannel"
     | "projectLayouts"
   >
@@ -122,6 +126,9 @@ export function sanitiseSettingsPatch(patch: unknown): RendererSettingsPatch {
   }
   if ("scrollSync" in record) {
     result.scrollSync = merged.scrollSync;
+  }
+  if ("editorFontSize" in record) {
+    result.editorFontSize = merged.editorFontSize;
   }
   if ("updateChannel" in record) {
     result.updateChannel = merged.updateChannel;

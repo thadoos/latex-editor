@@ -12,6 +12,7 @@ const SETTINGS: AppSettings = {
   sidebarStyle: "translucent",
   sidebarCollapsed: false,
   scrollSync: true,
+  editorFontSize: 13,
   updateChannel: "stable",
   recentProjects: [],
   projectLayouts: {},

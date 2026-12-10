@@ -28,6 +28,7 @@ import {
   type OpenMode,
   type Tabs,
 } from "./tabs";
+import { zoomedFontSize, type ZoomAction } from "../../../shared/zoom";
 
 export const AUTOSAVE_DELAY_MS = 1000;
 export { isEditable, isOpenable, isPdf };
@@ -234,6 +235,20 @@ export class Workspace {
   async refreshSettings(): Promise<void> {
     const settings = await this.api.getSettings();
     this.#update({ settings });
+  }
+
+  async zoomEditorFont(action: ZoomAction): Promise<void> {
+    const { settings } = this.#snapshot;
+    if (settings === null) {
+      return;
+    }
+    const editorFontSize = zoomedFontSize(settings.editorFontSize, action);
+    this.#update({ settings: { ...settings, editorFontSize } });
+    await this.updateSettings({ editorFontSize });
+  }
+
+  quietEditorSync(): void {
+    this.#emitEditorSync("quiet");
   }
 
   async updateSettings(patch: Parameters<LatexAppApi["updateSettings"]>[0]): Promise<void> {

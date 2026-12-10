@@ -10,6 +10,12 @@ import {
 } from "./app-settings";
 
 describe("parseAppSettings", () => {
+  it("parses the editor font size", () => {
+    expect(parseAppSettings("{}").editorFontSize).toBe(13);
+    expect(parseAppSettings('{"editorFontSize":99}').editorFontSize).toBe(32);
+    expect(sanitiseSettingsPatch({ editorFontSize: 16 })).toEqual({ editorFontSize: 16 });
+  });
+
   it("turns scroll sync on unless explicitly disabled", () => {
     expect(parseAppSettings("{}").scrollSync).toBe(true);
     expect(parseAppSettings('{"scrollSync":false}').scrollSync).toBe(false);
@@ -44,6 +50,7 @@ describe("parseAppSettings", () => {
       sidebarStyle: "translucent",
       sidebarCollapsed: false,
       scrollSync: true,
+      editorFontSize: 13,
       updateChannel: "beta",
       recentProjects: ["/a", "/b"],
       projectLayouts: {

@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { isPdf } from "../workspace/workspace";
 import { openEditorFind, stepEditorFind } from "../find/editor-find";
 import { findRegistry } from "../find/find-registry";
@@ -32,7 +32,8 @@ function dropSide(event: DragEvent<HTMLElement>): DropTarget["side"] {
 
 export function EditorPane() {
   const workspace = useWorkspace();
-  const { openPaths, activePath, previewPath, dirtyPaths } = useWorkspaceSnapshot();
+  const { openPaths, activePath, previewPath, dirtyPaths, settings } = useWorkspaceSnapshot();
+  const editorFontSize = settings?.editorFontSize;
   const hostRef = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -63,6 +64,16 @@ export function EditorPane() {
       view.destroy();
     };
   }, [workspace]);
+
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (host === null || editorFontSize === undefined) {
+      return;
+    }
+    workspace.quietEditorSync();
+    host.style.setProperty("--editor-font-size", `${String(editorFontSize)}px`);
+    workspace.editorView?.requestMeasure();
+  }, [editorFontSize, workspace]);
 
   const endDrag = () => {
     setDragged(null);

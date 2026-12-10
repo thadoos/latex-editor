@@ -41,7 +41,7 @@ const editorTheme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "var(--canvas)", color: "var(--text)" },
   ".cm-scroller": {
     fontFamily: '"SF Mono", Menlo, Consolas, monospace',
-    fontSize: "13px",
+    fontSize: "var(--editor-font-size, 13px)",
     lineHeight: "1.6",
   },
   ".cm-content": { caretColor: "var(--accent)" },
