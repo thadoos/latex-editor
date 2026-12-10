@@ -29,7 +29,7 @@ function dropSide(event: DragEvent<HTMLElement>): DropTarget["side"] {
 
 export function EditorPane() {
   const workspace = useWorkspace();
-  const { openPaths, activePath, dirtyPaths } = useWorkspaceSnapshot();
+  const { openPaths, activePath, previewPath, dirtyPaths } = useWorkspaceSnapshot();
   const hostRef = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -73,9 +73,12 @@ export function EditorPane() {
               key={path}
               role="tab"
               aria-selected={path === activePath}
-              className={`tab ${path === activePath ? "tab--active" : ""} ${dragged === path ? "tab--dragging" : ""}${indicator}`}
+              className={`tab ${path === activePath ? "tab--active" : ""} ${path === previewPath ? "tab--preview" : ""} ${dragged === path ? "tab--dragging" : ""}${indicator}`}
               title={path}
               draggable
+              onDoubleClick={() => {
+                workspace.pinTab(path);
+              }}
               onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = "move";
                 event.dataTransfer.setData("text/plain", path);
@@ -105,7 +108,7 @@ export function EditorPane() {
                 onClick={() => void workspace.openFile(path)}
               >
                 {number !== null && <span className="tab__number">{number}</span>}
-                {fileName(path)}
+                <span className="tab__name">{fileName(path)}</span>
                 {dirtyPaths.has(path) && <span className="tab__dirty" aria-label="unsaved" />}
               </button>
               <button

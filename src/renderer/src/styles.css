@@ -1190,6 +1190,10 @@ input {
   padding: 0 2px 0 10px;
 }
 
+.tab--preview .tab__name {
+  font-style: italic;
+}
+
 .tab__number {
   min-width: 8px;
   color: var(--faint);

@@ -191,6 +191,11 @@ function TreeLevel({ nodes, depth, parentDir, context }: TreeLevelProps) {
                     void workspace.openFile(node.path);
                   }
                 }}
+                onDoubleClick={() => {
+                  if (openable) {
+                    void workspace.openFile(node.path, "permanent");
+                  }
+                }}
               >
                 {isDirectory ? <Chevron open={isOpen} /> : <span className="tree__chevron-space" />}
                 <FileIcon path={node.path} kind={node.kind} open={isOpen} />

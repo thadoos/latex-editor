@@ -16,6 +16,15 @@ import type {
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
 import { createLatexState, externalReload } from "../editor/latex-extensions";
+import {
+  closeTab,
+  openTab,
+  pinTab,
+  reorderTab,
+  replacedByOpen,
+  type OpenMode,
+  type Tabs,
+} from "./tabs";
 
 export const AUTOSAVE_DELAY_MS = 1000;
 
@@ -54,6 +63,7 @@ export interface WorkspaceSnapshot {
   readonly tree: readonly FileNode[];
   readonly openPaths: readonly string[];
   readonly activePath: string | null;
+  readonly previewPath: string | null;
   readonly dirtyPaths: ReadonlySet<string>;
   readonly compile: CompileState;
   readonly autoCompile: boolean;
@@ -97,6 +107,7 @@ export class Workspace {
     tree: [],
     openPaths: [],
     activePath: null,
+    previewPath: null,
     dirtyPaths: new Set(),
     compile: INITIAL_COMPILE_STATE,
     autoCompile: true,
@@ -117,6 +128,7 @@ export class Workspace {
   readonly #savedText = new Map<string, string>();
   readonly #saver: DebouncedSaver;
   #view: EditorView | null = null;
+  #opening: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly api: LatexAppApi) {
     this.#saver = new DebouncedSaver(AUTOSAVE_DELAY_MS, (path) => this.#save(path));
@@ -129,7 +141,12 @@ export class Workspace {
       }
     });
     api.onTreeChanged((tree) => {
-      this.#update({ tree });
+      const { previewPath } = this.#snapshot;
+      const previewDeleted =
+        previewPath !== null &&
+        findFile(this.#snapshot.tree, previewPath) &&
+        !findFile(tree, previewPath);
+      this.#update(previewDeleted ? { tree, previewPath: null } : { tree });
       this.#scheduleIndexRefresh();
     });
     api.onFileChanged((path) => {
@@ -212,7 +229,7 @@ export class Workspace {
   async createEntry(parentDir: string, name: string, kind: "file" | "directory"): Promise<void> {
     const result = await this.#guard(() => this.api.createEntry(parentDir, name, kind));
     if (result !== null && kind === "file" && isOpenable(result.value)) {
-      await this.openFile(result.value);
+      await this.openFile(result.value, "permanent");
     }
   }
 
@@ -264,6 +281,7 @@ export class Workspace {
       tree: project.tree,
       openPaths: [],
       activePath: null,
+      previewPath: null,
       dirtyPaths: new Set(),
       compile: INITIAL_COMPILE_STATE,
       autoCompile: project.autoCompile,
@@ -283,11 +301,11 @@ export class Workspace {
       toOpen.push("main.tex");
     }
     for (const path of toOpen) {
-      await this.openFile(path);
+      await this.openFile(path, "permanent");
     }
     const active = saved?.activePath ?? null;
     if (active !== null && toOpen.includes(active)) {
-      await this.openFile(active);
+      await this.openFile(active, "permanent");
     }
   }
 
@@ -321,13 +339,20 @@ export class Workspace {
     }, 500);
   }
 
-  async openFile(path: string): Promise<void> {
-    if (!isOpenable(path)) {
+  openFile(path: string, mode: OpenMode = "preview"): Promise<void> {
+    const { project } = this.#snapshot;
+    const opened = this.#opening.then(() => this.#open(project, path, mode));
+    this.#opening = opened.catch(() => undefined);
+    return opened;
+  }
+
+  async #open(project: ProjectInfo | null, path: string, mode: OpenMode): Promise<void> {
+    if (!isOpenable(path) || this.#snapshot.project !== project) {
       return;
     }
     if (isEditable(path) && !this.#states.has(path)) {
       const result = await this.#guard(() => this.api.readFile(path));
-      if (result === null) {
+      if (result === null || this.#snapshot.project !== project) {
         return;
       }
       const text = result.value;
@@ -340,12 +365,29 @@ export class Workspace {
       );
       this.#savedText.set(path, text);
     }
-    const openPaths = this.#snapshot.openPaths.includes(path)
-      ? this.#snapshot.openPaths
-      : [...this.#snapshot.openPaths, path];
-    this.#update({ openPaths, activePath: path });
+    const closing = replacedByOpen(this.#tabs(), path, mode);
+    if (closing !== null) {
+      await this.#saver.flush(closing);
+      if (this.#snapshot.project !== project) {
+        return;
+      }
+    }
+    const tabs = this.#tabs();
+    const replaced = replacedByOpen(tabs, path, mode);
+    if (replaced !== null) {
+      this.#discard(replaced);
+    }
+    this.#update({ ...openTab(tabs, path, mode), activePath: path });
     this.api.setActiveFile(path);
     this.#syncView();
+  }
+
+  pinTab(path: string): void {
+    const tabs = this.#tabs();
+    const pinned = pinTab(tabs, path);
+    if (pinned !== tabs) {
+      this.#update(pinned);
+    }
   }
 
   selectTab(position: number): void {
@@ -357,29 +399,23 @@ export class Workspace {
   }
 
   moveTab(path: string, before: string | null): void {
-    const current = this.#snapshot.openPaths;
-    const rest = current.filter((open) => open !== path);
-    const index = before === null ? rest.length : rest.indexOf(before);
-    if (index < 0 || rest.length === current.length) {
-      return;
-    }
-    const openPaths = [...rest.slice(0, index), path, ...rest.slice(index)];
-    if (openPaths.some((open, position) => open !== current[position])) {
-      this.#update({ openPaths });
+    const tabs = this.#tabs();
+    const reordered = reorderTab(tabs, path, before);
+    if (reordered !== tabs) {
+      this.#update(reordered);
     }
   }
 
   async closeFile(path: string): Promise<void> {
     await this.#saver.flush(path);
     const index = this.#snapshot.openPaths.indexOf(path);
-    const openPaths = this.#snapshot.openPaths.filter((open) => open !== path);
-    this.#states.delete(path);
-    this.#savedText.delete(path);
+    const tabs = closeTab(this.#tabs(), path);
+    this.#discard(path);
     const activePath =
       this.#snapshot.activePath === path
-        ? (openPaths[Math.min(index, openPaths.length - 1)] ?? null)
+        ? (tabs.openPaths[Math.min(index, tabs.openPaths.length - 1)] ?? null)
         : this.#snapshot.activePath;
-    this.#update({ openPaths, activePath });
+    this.#update({ ...tabs, activePath });
     this.api.setActiveFile(activePath);
     this.#syncView();
   }
@@ -473,10 +509,21 @@ export class Workspace {
     this.#update({ error: null });
   }
 
+  #tabs(): Tabs {
+    const { openPaths, previewPath } = this.#snapshot;
+    return { openPaths, previewPath };
+  }
+
+  #discard(path: string): void {
+    this.#states.delete(path);
+    this.#savedText.delete(path);
+  }
+
   #createState(path: string, text: string): EditorState {
     return createLatexState(text, {
       onDocChanged: (state) => {
         this.#states.set(path, state);
+        this.pinTab(path);
         this.#setDirty(path, state.doc.toString() !== this.#savedText.get(path));
         this.#saver.schedule(path);
       },
