@@ -604,8 +604,10 @@ export class Workspace {
 
   #createState(path: string, text: string): EditorState {
     return createLatexState(text, {
-      onDocChanged: (state) => {
+      onStateChanged: (state) => {
         this.#states.set(path, state);
+      },
+      onDocChanged: (state) => {
         this.pinTab(path);
         this.#setDirty(path, state.doc.toString() !== this.#savedText.get(path));
         this.#saver.schedule(path);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FileNode } from "../../../../shared/api";
-import { isOpenable } from "../../../../shared/file-types";
+import { isOpenable, isPdf } from "../../../../shared/file-types";
 import { rankFiles } from "../../search/rank-files";
 import { buildGroups, type ResultItem, type SearchType } from "../../search/search-items";
 import { useTextSearch } from "../../search/use-text-search";
@@ -22,6 +22,10 @@ function openablePaths(nodes: readonly FileNode[]): string[] {
   });
 }
 
+function focusOpenPdf(): void {
+  document.querySelector<HTMLElement>(".pdf-file:not([hidden]) .pdf-layer--front")?.focus();
+}
+
 function stepFor(event: KeyboardEvent): number {
   const control = event.ctrlKey && !event.metaKey && !event.altKey;
   if (event.key === "ArrowDown" || (control && event.code === "KeyN")) {
@@ -37,10 +41,9 @@ export function SearchPalette() {
   const [type, setType] = useState<SearchType>("all");
   const [highlighted, setHighlighted] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const restoreRef = useRef<Element | null>(null);
+  const [restoreTarget] = useState(() => document.activeElement);
 
   useEffect(() => {
-    restoreRef.current = document.activeElement;
     inputRef.current?.focus();
   }, []);
 
@@ -55,16 +58,23 @@ export function SearchPalette() {
 
   const dismiss = () => {
     workspace.setDialog(null);
-    if (restoreRef.current instanceof HTMLElement) {
-      restoreRef.current.focus();
+    if (restoreTarget instanceof HTMLElement) {
+      restoreTarget.focus();
     }
   };
 
   const choose = (item: ResultItem) => {
     workspace.setDialog(null);
-    void (item.kind === "file"
-      ? workspace.openMatch(item.file.path)
-      : workspace.openMatch(item.match.path, item.match));
+    if (item.kind === "text") {
+      void workspace.openMatch(item.match.path, item.match);
+      return;
+    }
+    const { path } = item.file;
+    void workspace.openMatch(path).then(() => {
+      if (isPdf(path)) {
+        requestAnimationFrame(focusOpenPdf);
+      }
+    });
   };
 
   const showType = (next: SearchType) => {

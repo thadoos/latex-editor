@@ -37,6 +37,20 @@ export interface PdfFindQuery {
   readonly wholeWord: boolean;
 }
 
+class LinkService extends PDFLinkService {
+  pinned = false;
+
+  override get page(): number {
+    return super.page;
+  }
+
+  override set page(value: number) {
+    if (!this.pinned) {
+      super.page = value;
+    }
+  }
+}
+
 class FindController extends PDFFindController {
   quiet = false;
 
@@ -52,7 +66,7 @@ class FindController extends PDFFindController {
 interface Layer {
   readonly container: HTMLDivElement;
   readonly eventBus: EventBus;
-  readonly linkService: PDFLinkService;
+  readonly linkService: LinkService;
   readonly viewer: PDFViewer;
   readonly finder: FindController;
   findCount: FindCount;
@@ -101,7 +115,7 @@ function createLayer(host: HTMLElement): Layer {
   container.append(viewerElement);
   host.append(container);
   const eventBus = new EventBus();
-  const linkService = new PDFLinkService({ eventBus });
+  const linkService = new LinkService({ eventBus });
   const finder = new FindController({ eventBus, linkService });
   const viewer = new PDFViewer({
     container,
@@ -300,13 +314,13 @@ export class PdfPreview {
 
   find(query: PdfFindQuery): void {
     this.#findQuery = query;
-    this.#front.finder.quiet = false;
+    this.#allowFindScroll(this.#front);
     this.#dispatchFind(this.#front, query, "", false);
   }
 
   findAgain(previous: boolean): void {
     if (this.#findQuery !== null) {
-      this.#front.finder.quiet = false;
+      this.#allowFindScroll(this.#front);
       this.#dispatchFind(this.#front, this.#findQuery, "again", previous);
     }
   }
@@ -387,17 +401,25 @@ export class PdfPreview {
     });
   }
 
+  #allowFindScroll(layer: Layer): void {
+    layer.finder.quiet = false;
+    layer.linkService.pinned = false;
+  }
+
   #dispatchFindClose(layer: Layer): void {
     layer.eventBus.dispatch("findbarclose", { source: this });
   }
 
   async #findQuietly(layer: Layer, query: PdfFindQuery): Promise<void> {
     layer.finder.quiet = true;
+    layer.linkService.pinned = true;
     const settled = waitForEvent(
       layer.eventBus,
       "updatefindcontrolstate",
       (event) => (event as { state?: number }).state !== FIND_PENDING,
-    );
+    ).then(() => {
+      layer.linkService.pinned = false;
+    });
     this.#dispatchFind(layer, query, "", false);
     await Promise.race([settled, delay(SWAP_TIMEOUT_MS)]);
   }

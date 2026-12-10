@@ -95,12 +95,18 @@ const editorTheme = EditorView.theme({
 });
 
 export interface EditorHooks {
+  readonly onStateChanged: (state: EditorState) => void;
   readonly onDocChanged: (state: EditorState) => void;
   readonly getIndex: IndexGetter;
   readonly syncToPdf: () => void;
 }
 
-export function latexExtensions({ onDocChanged, getIndex, syncToPdf }: EditorHooks): Extension[] {
+export function latexExtensions({
+  onStateChanged,
+  onDocChanged,
+  getIndex,
+  syncToPdf,
+}: EditorHooks): Extension[] {
   return [
     lineNumbers(),
     lintGutter(),
@@ -134,6 +140,7 @@ export function latexExtensions({ onDocChanged, getIndex, syncToPdf }: EditorHoo
       indentWithTab,
     ]),
     EditorView.updateListener.of((update) => {
+      onStateChanged(update.state);
       if (
         update.docChanged &&
         !update.transactions.some((transaction) => transaction.annotation(externalReload))

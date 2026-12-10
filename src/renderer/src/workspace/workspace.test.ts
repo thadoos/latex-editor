@@ -33,7 +33,10 @@ function fakeView() {
 }
 
 async function openWorkspace() {
-  const disk = new Map([[PATH, "one"]]);
+  const disk = new Map([
+    [PATH, "one"],
+    ["other.tex", "two"],
+  ]);
   let notifyFileChanged: (path: string) => void = () => undefined;
   const writeFile = vi.fn(
     (path: string, text: string, baseText: string | null): Promise<SaveResult> => {
@@ -78,6 +81,7 @@ async function openWorkspace() {
 
   return {
     workspace,
+    view,
     disk,
     writeFile,
     installUpdate,
@@ -94,6 +98,18 @@ async function openWorkspace() {
     conflicts: () => [...workspace.getSnapshot().conflictPaths],
   };
 }
+
+describe("Workspace tab switching", () => {
+  it("keeps changes to a file's view state that did not edit it", async () => {
+    const editor = await openWorkspace();
+    editor.view.dispatch({ selection: { anchor: 1, head: 3 } });
+
+    await editor.workspace.openFile("other.tex", "permanent");
+    await editor.workspace.openFile(PATH, "permanent");
+
+    expect(editor.view.state.selection.main).toMatchObject({ from: 1, to: 3 });
+  });
+});
 
 describe("Workspace external changes", () => {
   beforeEach(() => {
