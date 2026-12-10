@@ -3,11 +3,20 @@ import {
   findPrevious,
   getSearchQuery,
   openSearchPanel,
+  replaceAll,
+  replaceNext,
   search,
   SearchQuery,
   setSearchQuery,
 } from "@codemirror/search";
-import { EditorSelection, Prec, type EditorState, type Extension } from "@codemirror/state";
+import {
+  EditorSelection,
+  Prec,
+  StateEffect,
+  StateField,
+  type EditorState,
+  type Extension,
+} from "@codemirror/state";
 import { EditorView, keymap, type Panel } from "@codemirror/view";
 import { NO_MATCHES, type FindCount } from "./find-count";
 
@@ -31,6 +40,28 @@ export function countMatches(state: EditorState, query: SearchQuery): FindCount 
     }
   }
   return { current, total, capped: false };
+}
+
+const setAppQuery = StateEffect.define<SearchQuery>();
+
+const appQueryField = StateField.define<SearchQuery>({
+  create: () => new SearchQuery({ search: "" }),
+  update: (query, transaction) =>
+    transaction.effects.reduce(
+      (current, effect) => (effect.is(setAppQuery) ? effect.value : current),
+      query,
+    ),
+});
+
+export function getAppQuery(state: EditorState): SearchQuery {
+  return state.field(appQueryField);
+}
+
+function restoreAppQuery(view: EditorView): void {
+  const query = getAppQuery(view.state);
+  if (getSearchQuery(view.state) !== query) {
+    view.dispatch({ effects: setSearchQuery.of(query) });
+  }
 }
 
 export interface EditorFindSnapshot {
@@ -84,16 +115,29 @@ function createFindPanel(view: EditorView): Panel {
 }
 
 export function openEditorFind(view: EditorView): void {
+  restoreAppQuery(view);
   openSearchPanel(view);
+  view.dispatch({ effects: setAppQuery.of(getSearchQuery(view.state)) });
   editorFind.update({ focusRequest: editorFind.getSnapshot().focusRequest + 1 });
 }
 
 export function stepEditorFind(view: EditorView, previous: boolean): void {
-  if (!getSearchQuery(view.state).valid) {
+  if (!getAppQuery(view.state).valid) {
     openEditorFind(view);
     return;
   }
+  restoreAppQuery(view);
   (previous ? findPrevious : findNext)(view);
+}
+
+export function replaceEditorMatch(view: EditorView): void {
+  restoreAppQuery(view);
+  replaceNext(view);
+}
+
+export function replaceAllEditorMatches(view: EditorView): void {
+  restoreAppQuery(view);
+  replaceAll(view);
 }
 
 export interface QueryPatch {
@@ -105,7 +149,7 @@ export interface QueryPatch {
 }
 
 export function changeEditorQuery(view: EditorView, patch: QueryPatch): void {
-  const previous = getSearchQuery(view.state);
+  const previous = getAppQuery(view.state);
   const regexp = patch.regexp ?? previous.regexp;
   const query = new SearchQuery({
     search: patch.search ?? previous.search,
@@ -115,7 +159,7 @@ export function changeEditorQuery(view: EditorView, patch: QueryPatch): void {
     regexp,
     literal: !regexp,
   });
-  view.dispatch({ effects: setSearchQuery.of(query) });
+  view.dispatch({ effects: [setAppQuery.of(query), setSearchQuery.of(query)] });
   if (patch.replace !== undefined || !query.valid) {
     return;
   }
@@ -135,6 +179,7 @@ export function editorFindExtension(): Extension {
     return true;
   };
   return [
+    appQueryField,
     search({ createPanel: createFindPanel }),
     Prec.high(
       keymap.of([

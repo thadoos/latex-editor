@@ -1,6 +1,6 @@
 import { clearSnippet, closeCompletion } from "@codemirror/autocomplete";
 import { Compartment, Prec, type Extension } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, ViewPlugin } from "@codemirror/view";
 import { CodeMirror, Vim, vim } from "@replit/codemirror-vim";
 import { EDITOR_FONT_FAMILY } from "./font";
 
@@ -42,6 +42,52 @@ const dismissPopupsOnLeavingInsert = EditorView.domEventHandlers({
   },
 });
 
+interface PromptInput {
+  readonly value: string;
+  readonly selectionStart: number | null;
+  readonly selectionEnd: number | null;
+  readonly setRangeText: (
+    replacement: string,
+    start: number,
+    end: number,
+    selectionMode: SelectionMode,
+  ) => void;
+}
+
+const LAST_WORD = /(?:[\p{L}\p{N}_]+|[^\p{L}\p{N}_\s]+)?\s*$/u;
+
+export function deleteWordInPrompt(
+  event: Pick<
+    KeyboardEvent,
+    "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey" | "preventDefault"
+  >,
+  input: PromptInput,
+): void {
+  const { key, ctrlKey, altKey, metaKey, shiftKey } = event;
+  if (key.toLowerCase() !== "w" || !ctrlKey || altKey || metaKey || shiftKey) {
+    return;
+  }
+  event.preventDefault();
+  const end = input.selectionEnd ?? input.value.length;
+  const start = input.selectionStart ?? end;
+  const from = start === end ? input.value.slice(0, start).search(LAST_WORD) : start;
+  input.setRangeText("", from, end, "end");
+}
+
+const deleteWordsInVimPrompt = ViewPlugin.define((view) => {
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.target instanceof HTMLInputElement && event.target.closest(".cm-vim-panel")) {
+      deleteWordInPrompt(event, event.target);
+    }
+  };
+  view.dom.addEventListener("keydown", onKeyDown, true);
+  return {
+    destroy() {
+      view.dom.removeEventListener("keydown", onKeyDown, true);
+    },
+  };
+});
+
 const vimTheme = EditorView.theme({
   ".cm-vim-panel": { fontFamily: EDITOR_FONT_FAMILY, padding: "2px 8px" },
   ".cm-vim-panel span": { fontFamily: "inherit !important" },
@@ -58,6 +104,11 @@ const vimTheme = EditorView.theme({
 
 export function vimExtension(enabled: boolean): Extension {
   return enabled
-    ? [Prec.highest(dismissPopupsOnLeavingInsert), Prec.highest(vim({ status: true })), vimTheme]
+    ? [
+        Prec.highest(dismissPopupsOnLeavingInsert),
+        Prec.highest(vim({ status: true })),
+        deleteWordsInVimPrompt,
+        vimTheme,
+      ]
     : [];
 }

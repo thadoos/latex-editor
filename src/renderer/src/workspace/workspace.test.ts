@@ -435,6 +435,7 @@ describe("Workspace vim ex commands", () => {
 
   it("saves and compiles on write", async () => {
     const editor = await openWithExCommands();
+    editor.workspace.setAutoCompile(false);
     editor.type("x");
     editor.requestCompile.mockClear();
 

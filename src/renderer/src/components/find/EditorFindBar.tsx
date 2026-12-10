@@ -1,10 +1,13 @@
-import { closeSearchPanel, getSearchQuery, replaceAll, replaceNext } from "@codemirror/search";
+import { closeSearchPanel } from "@codemirror/search";
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   changeEditorQuery,
   countMatches,
   editorFind,
+  getAppQuery,
+  replaceAllEditorMatches,
+  replaceEditorMatch,
   stepEditorFind,
 } from "../../find/editor-find";
 import { FindBar } from "./FindBar";
@@ -18,7 +21,7 @@ export function EditorFindBar() {
     return null;
   }
   const { view, dom } = panel;
-  const query = getSearchQuery(view.state);
+  const query = getAppQuery(view.state);
 
   return createPortal(
     <FindBar
@@ -70,10 +73,10 @@ export function EditorFindBar() {
           changeEditorQuery(view, { replace });
         },
         onReplace: () => {
-          replaceNext(view);
+          replaceEditorMatch(view);
         },
         onReplaceAll: () => {
-          replaceAll(view);
+          replaceAllEditorMatches(view);
         },
       }}
     />,
