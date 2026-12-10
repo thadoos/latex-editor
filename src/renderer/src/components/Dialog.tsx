@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useModalFocus } from "./use-modal-focus";
 
 interface DialogProps {
   readonly title: string;
@@ -9,25 +10,7 @@ interface DialogProps {
 }
 
 export function Dialog({ title, onClose, children, footer, wide = false }: DialogProps) {
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const previous = document.activeElement;
-    panelRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      if (previous instanceof HTMLElement) {
-        previous.focus();
-      }
-    };
-  }, [onClose]);
+  const panelRef = useModalFocus(onClose);
 
   return (
     <div

@@ -115,13 +115,15 @@ export type MenuCommand =
   | "clean-build"
   | "reveal-project"
   | "settings"
+  | "command-palette"
   | "toggle-sidebar"
   | "view-source"
   | "view-split"
   | "view-preview"
   | "sync-to-pdf"
   | "find-in-project"
-  | "find";
+  | "find"
+  | "close-tab";
 
 export interface UpdateStatus {
   readonly state:

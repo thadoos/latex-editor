@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
 import type { ResultItem } from "../../search/search-items";
 import { FileIcon } from "../FileIcon";
+import { PopupRow } from "../popup/PopupRow";
 import { HighlightedText } from "./HighlightedText";
 
 interface SearchResultRowProps {
@@ -49,31 +49,12 @@ function RowContent({ item }: { readonly item: ResultItem }) {
 }
 
 export function SearchResultRow({ item, selected, onHover, onChoose }: SearchResultRowProps) {
-  const ref = useRef<HTMLButtonElement>(null);
   const path = item.kind === "file" ? item.file.path : item.match.path;
 
-  useEffect(() => {
-    if (selected) {
-      ref.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [selected]);
-
   return (
-    <button
-      ref={ref}
-      type="button"
-      role="option"
-      aria-selected={selected}
-      tabIndex={-1}
-      className={`search-row ${selected ? "search-row--selected" : ""}`}
-      onMouseDown={(event) => {
-        event.preventDefault();
-      }}
-      onPointerMove={onHover}
-      onClick={onChoose}
-    >
+    <PopupRow selected={selected} onHover={onHover} onChoose={onChoose}>
       <FileIcon path={path} kind="file" />
       <RowContent item={item} />
-    </button>
+    </PopupRow>
   );
 }

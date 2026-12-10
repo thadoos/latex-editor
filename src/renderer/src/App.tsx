@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { MenuCommand } from "../../shared/api";
+import { runMenuCommand } from "./commands/actions";
 import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
 import { NewProjectDialog } from "./components/NewProjectDialog";
+import { QuickPopup } from "./components/popup/QuickPopup";
 import { PreviewPane } from "./components/PreviewPane";
-import { SearchPalette } from "./components/search/SearchPalette";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { Splitter } from "./components/Splitter";
@@ -13,7 +13,6 @@ import { Toolbar } from "./components/Toolbar";
 import { UpdateToast } from "./components/UpdateToast";
 import { Welcome } from "./components/Welcome";
 import { findRegistry } from "./find/find-registry";
-import type { Workspace } from "./workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
 
 const SIDEBAR_RANGE = [160, 420] as const;
@@ -23,55 +22,6 @@ const PEEK_HIDE_DELAY_MS = 350;
 
 function clamp(value: number, [min, max]: readonly [number, number]): number {
   return Math.min(Math.max(value, min), max);
-}
-
-function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
-  const actions: Record<MenuCommand, () => void> = {
-    "new-project": () => {
-      workspace.setDialog("new-project");
-    },
-    "open-project": () => void workspace.openProject(),
-    "switch-project": () => {
-      if (workspace.getSnapshot().project !== null) {
-        workspace.setDialog("switch-project");
-      }
-    },
-    compile: () => {
-      workspace.compileNow();
-    },
-    "save-pdf": () => void workspace.savePdfAs(),
-    "clean-build": () => void workspace.cleanBuild(),
-    "reveal-project": () => {
-      workspace.revealProject();
-    },
-    settings: () => {
-      workspace.setDialog("settings");
-    },
-    "toggle-sidebar": () => {
-      workspace.toggleSidebar();
-    },
-    "view-source": () => {
-      workspace.setLayout({ viewMode: "source" });
-    },
-    "view-split": () => {
-      workspace.setLayout({ viewMode: "split" });
-    },
-    "view-preview": () => {
-      workspace.setLayout({ viewMode: "preview" });
-    },
-    "sync-to-pdf": () => void workspace.syncToPdf(),
-    find: () => {
-      if (workspace.getSnapshot().dialog === null) {
-        findRegistry.current()?.open();
-      }
-    },
-    "find-in-project": () => {
-      if (workspace.getSnapshot().project !== null) {
-        workspace.setDialog("search");
-      }
-    },
-  };
-  actions[command]();
 }
 
 function ConflictBanner() {
@@ -306,8 +256,10 @@ export function App() {
         <ProjectWorkspace />
       )}
       {dialog === "new-project" && <NewProjectDialog />}
-      {dialog === "settings" && <SettingsDialog />}
-      {dialog === "search" && project !== null && <SearchPalette />}
+      {(dialog === "settings" || dialog === "shortcuts") && <SettingsDialog />}
+      {(dialog === "command-palette" || (dialog === "search" && project !== null)) && (
+        <QuickPopup />
+      )}
       <UpdateToast />
       <TexSetup />
     </div>

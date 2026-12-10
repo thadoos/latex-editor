@@ -1,6 +1,7 @@
 import { app, Menu, type MenuItemConstructorOptions } from "electron";
 import { basename } from "node:path";
 import type { MenuCommand } from "../shared/api";
+import { commandDefinitions } from "../shared/commands";
 
 export interface MenuOptions {
   readonly recentProjects: readonly string[];
@@ -10,26 +11,14 @@ export interface MenuOptions {
 
 export function installApplicationMenu({ recentProjects, send, openRecent }: MenuOptions): void {
   const isMac = process.platform === "darwin";
-  const command = (
-    label: string,
-    id: MenuCommand,
-    accelerator?: string,
-  ): MenuItemConstructorOptions =>
-    accelerator === undefined
-      ? {
-          label,
-          click: () => {
-            send(id);
-          },
-        }
-      : {
-          label,
-          accelerator,
-          click: () => {
-            send(id);
-          },
-        };
-  const settings = command(isMac ? "Settings…" : "Preferences…", "settings", "CmdOrCtrl+,");
+  const definitions = commandDefinitions(process.platform);
+  const command = (id: MenuCommand): MenuItemConstructorOptions => ({
+    ...definitions[id],
+    click: () => {
+      send(id);
+    },
+  });
+  const settings = command("settings");
 
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
@@ -55,9 +44,9 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
     {
       label: "File",
       submenu: [
-        command("New Project…", "new-project", "CmdOrCtrl+N"),
-        command("Open Folder…", "open-project", "CmdOrCtrl+O"),
-        command("Switch Project…", "switch-project", "CmdOrCtrl+Shift+O"),
+        command("new-project"),
+        command("open-project"),
+        command("switch-project"),
         {
           label: "Open Recent",
           enabled: recentProjects.length > 0,
@@ -70,10 +59,12 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
           })),
         },
         { type: "separator" },
-        command("Compile", "compile", "CmdOrCtrl+Enter"),
-        command("Save PDF As…", "save-pdf", "CmdOrCtrl+Shift+E"),
-        command("Clean Build Folder", "clean-build"),
-        command(isMac ? "Reveal in Finder" : "Show in Folder", "reveal-project"),
+        command("compile"),
+        command("save-pdf"),
+        command("clean-build"),
+        command("reveal-project"),
+        { type: "separator" },
+        command("close-tab"),
         ...(isMac ? [] : [{ type: "separator" as const }, settings, { role: "quit" as const }]),
       ],
     },
@@ -90,26 +81,30 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
         { role: "delete" },
         { role: "selectAll" },
         { type: "separator" },
-        command("Find…", "find", "CmdOrCtrl+F"),
-        command("Find in Project…", "find-in-project", "CmdOrCtrl+Shift+F"),
+        command("find"),
+        command("find-in-project"),
       ],
     },
     {
       label: "View",
       submenu: [
-        command("Toggle Sidebar", "toggle-sidebar", "CmdOrCtrl+B"),
+        command("command-palette"),
         { type: "separator" },
-        command("Source Only", "view-source", "CmdOrCtrl+Alt+1"),
-        command("Source and Preview", "view-split", "CmdOrCtrl+Alt+2"),
-        command("Preview Only", "view-preview", "CmdOrCtrl+Alt+3"),
+        command("toggle-sidebar"),
         { type: "separator" },
-        command("Show Position in PDF", "sync-to-pdf", "CmdOrCtrl+Alt+J"),
+        command("view-source"),
+        command("view-split"),
+        command("view-preview"),
+        { type: "separator" },
+        command("sync-to-pdf"),
         { type: "separator" },
         { role: "togglefullscreen" },
         ...(app.isPackaged ? [] : [{ role: "toggleDevTools" as const }]),
       ],
     },
-    { role: "windowMenu" },
+    isMac
+      ? { role: "windowMenu" }
+      : { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

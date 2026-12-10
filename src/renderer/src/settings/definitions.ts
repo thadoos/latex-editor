@@ -1,0 +1,116 @@
+import type { AppSettings, LatexAppApi } from "../../../shared/api";
+
+export type SettingId = "theme" | "sidebar-style" | "tex-source" | "update-channel";
+
+export interface SettingActions {
+  readonly updateSettings: (patch: Parameters<LatexAppApi["updateSettings"]>[0]) => void;
+  readonly chooseCustomTex: () => void;
+}
+
+export interface SettingOption<Value extends string = string> {
+  readonly value: Value;
+  readonly label: string;
+  readonly hint?: string;
+}
+
+export interface SettingDefinition {
+  readonly id: SettingId;
+  readonly label: string;
+  readonly hint: string;
+  readonly options: readonly SettingOption[];
+  readonly value: (settings: AppSettings) => string;
+  readonly apply: (value: string, actions: SettingActions) => void;
+}
+
+interface TypedSetting<Value extends string> {
+  readonly id: SettingId;
+  readonly label: string;
+  readonly hint: string;
+  readonly options: readonly SettingOption<Value>[];
+  readonly value: (settings: AppSettings) => Value;
+  readonly apply: (value: Value, actions: SettingActions) => void;
+}
+
+function defineSetting<Value extends string>(setting: TypedSetting<Value>): SettingDefinition {
+  return {
+    ...setting,
+    apply: (value, actions) => {
+      const option = setting.options.find((candidate) => candidate.value === value);
+      if (option !== undefined) {
+        setting.apply(option.value, actions);
+      }
+    },
+  };
+}
+
+const THEME = defineSetting<AppSettings["theme"]>({
+  id: "theme",
+  label: "Theme",
+  hint: "Follow the system, or always use light or dark.",
+  options: [
+    { value: "system", label: "System" },
+    { value: "light", label: "Light" },
+    { value: "dark", label: "Dark" },
+  ],
+  value: (settings) => settings.theme,
+  apply: (theme, actions) => {
+    actions.updateSettings({ theme });
+  },
+});
+
+const SIDEBAR_STYLE = defineSetting<AppSettings["sidebarStyle"]>({
+  id: "sidebar-style",
+  label: "Sidebar Style",
+  hint: "Let the desktop show through the sidebar, or keep it solid.",
+  options: [
+    { value: "translucent", label: "Translucent" },
+    { value: "opaque", label: "Opaque" },
+  ],
+  value: (settings) => settings.sidebarStyle,
+  apply: (sidebarStyle, actions) => {
+    actions.updateSettings({ sidebarStyle });
+  },
+});
+
+const TEX_SOURCE = defineSetting<AppSettings["texSource"]>({
+  id: "tex-source",
+  label: "TeX Installation",
+  hint: "The TeX used to compile your documents.",
+  options: [
+    {
+      value: "auto",
+      label: "Automatic",
+      hint: "Use an installed TeX Live or MacTeX, otherwise the app's TinyTeX.",
+    },
+    { value: "managed", label: "TinyTeX", hint: "Always use the TinyTeX installed by this app." },
+    { value: "custom", label: "Custom folder", hint: "Use the latexmk in a folder you choose." },
+  ],
+  value: (settings) => settings.texSource,
+  apply: (texSource, actions) => {
+    if (texSource === "custom") {
+      actions.chooseCustomTex();
+    } else {
+      actions.updateSettings({ texSource });
+    }
+  },
+});
+
+const UPDATE_CHANNEL = defineSetting<AppSettings["updateChannel"]>({
+  id: "update-channel",
+  label: "Update Channel",
+  hint: "Beta gets new versions earlier.",
+  options: [
+    { value: "stable", label: "Stable" },
+    { value: "beta", label: "Beta" },
+  ],
+  value: (settings) => settings.updateChannel,
+  apply: (updateChannel, actions) => {
+    actions.updateSettings({ updateChannel });
+  },
+});
+
+export function settingDefinitions(platform: string): readonly SettingDefinition[] {
+  return platform === "darwin"
+    ? [THEME, SIDEBAR_STYLE, TEX_SOURCE, UPDATE_CHANNEL]
+    : [THEME, TEX_SOURCE, UPDATE_CHANNEL];
+}

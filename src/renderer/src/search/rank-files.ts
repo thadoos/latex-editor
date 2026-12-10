@@ -50,15 +50,27 @@ function scoreOf(path: string, positions: readonly number[]): number {
   return score - path.length / 100;
 }
 
+export function needleOf(query: string): string {
+  return query.toLowerCase().replaceAll(" ", "");
+}
+
+export function fuzzyMatch(
+  text: string,
+  needle: string,
+): { readonly positions: readonly number[]; readonly score: number } | null {
+  const positions = bestPositions(text.toLowerCase(), needle);
+  return positions === null ? null : { positions, score: scoreOf(text, positions) };
+}
+
 export function rankFiles(paths: readonly string[], query: string): RankedFile[] {
-  const needle = query.toLowerCase().replaceAll(" ", "");
+  const needle = needleOf(query);
   if (needle === "") {
     return paths.map((path) => ({ path, positions: [] }));
   }
   return paths
     .flatMap((path) => {
-      const positions = bestPositions(path.toLowerCase(), needle);
-      return positions === null ? [] : [{ path, positions, score: scoreOf(path, positions) }];
+      const match = fuzzyMatch(path, needle);
+      return match === null ? [] : [{ path, ...match }];
     })
     .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
     .map(({ path, positions }) => ({ path, positions }));
