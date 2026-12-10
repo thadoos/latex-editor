@@ -6,7 +6,7 @@ import {
   type CommandDefinition,
 } from "../../../shared/commands";
 import { isPdf } from "../../../shared/file-types";
-import { findRegistry } from "../find/find-registry";
+import { paneRegistry } from "../panes/pane-registry";
 import type { Workspace, WorkspaceSnapshot } from "../workspace/workspace";
 
 export type ActionId =
@@ -93,7 +93,7 @@ const BEHAVIOURS: Readonly<Record<ActionId, ActionBehaviour>> = {
       project !== null && (activePath !== null || layout.viewMode !== "source"),
     run: (workspace) => {
       if (workspace.getSnapshot().dialog === null) {
-        findRegistry.current()?.open();
+        paneRegistry.current()?.open();
       }
     },
   },

@@ -1,24 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { FindRegistry, type FindKind, type FindTarget } from "./find-registry";
+import { PaneRegistry, type PaneKind, type PaneTarget } from "./pane-registry";
 
-function target(kind: FindKind, visible = true) {
+function target(kind: PaneKind, visible = true) {
   const element = Object.assign(new EventTarget(), {
     visible,
     checkVisibility: () => element.visible,
   });
-  const result: FindTarget = {
+  const result: PaneTarget = {
     kind,
     element: element as unknown as HTMLElement,
     open: () => undefined,
     next: () => undefined,
     previous: () => undefined,
+    zoom: () => undefined,
   };
   return { result, element, click: () => element.dispatchEvent(new Event("pointerdown")) };
 }
 
-describe("FindRegistry", () => {
+describe("PaneRegistry", () => {
   it("prefers the editor side, then the preview, before anything was used", () => {
-    const registry = new FindRegistry();
+    const registry = new PaneRegistry();
     const preview = target("preview");
     const editor = target("editor");
     registry.register(preview.result);
@@ -28,7 +29,7 @@ describe("FindRegistry", () => {
   });
 
   it("returns the last pane that was clicked", () => {
-    const registry = new FindRegistry();
+    const registry = new PaneRegistry();
     const editor = target("editor");
     const preview = target("preview");
     registry.register(editor.result);
@@ -38,7 +39,7 @@ describe("FindRegistry", () => {
   });
 
   it("falls back when the last pane is hidden or gone", () => {
-    const registry = new FindRegistry();
+    const registry = new PaneRegistry();
     const editor = target("editor");
     const preview = target("preview");
     registry.register(editor.result);

@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 import type { FindCount } from "../../find/find-count";
-import { findRegistry, type FindKind } from "../../find/find-registry";
+import { paneRegistry, type PaneKind } from "../../panes/pane-registry";
 import type { PdfPreview } from "../../preview/pdf-preview";
 import { FindBar } from "./FindBar";
 
 interface PdfFindProps {
-  readonly kind: FindKind;
+  readonly kind: PaneKind;
   readonly surfaceRef: RefObject<HTMLElement | null>;
   readonly previewRef: RefObject<PdfPreview | null>;
   readonly count: FindCount;
@@ -65,7 +65,7 @@ export function PdfFind({ kind, surfaceRef, previewRef, count, hasPdf }: PdfFind
     if (element === null) {
       return;
     }
-    return findRegistry.register({
+    return paneRegistry.register({
       kind,
       element,
       open: () => {
@@ -77,8 +77,11 @@ export function PdfFind({ kind, surfaceRef, previewRef, count, hasPdf }: PdfFind
       previous: () => {
         onStep(true);
       },
+      zoom: (action) => {
+        previewRef.current?.zoom(action);
+      },
     });
-  }, [kind, surfaceRef]);
+  }, [kind, surfaceRef, previewRef]);
 
   if (!open || !hasPdf) {
     return null;

@@ -2,7 +2,7 @@ import { EditorView } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { isPdf } from "../workspace/workspace";
 import { openEditorFind, stepEditorFind } from "../find/editor-find";
-import { findRegistry } from "../find/find-registry";
+import { paneRegistry } from "../panes/pane-registry";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { EditorFindBar } from "./find/EditorFindBar";
 import { PdfFileView } from "./PdfFileView";
@@ -45,7 +45,7 @@ export function EditorPane() {
     }
     const view = new EditorView({ parent: host });
     workspace.attachView(view);
-    const unregister = findRegistry.register({
+    const unregister = paneRegistry.register({
       kind: "editor",
       element: host,
       open: () => {
@@ -56,6 +56,9 @@ export function EditorPane() {
       },
       previous: () => {
         stepEditorFind(view, true);
+      },
+      zoom: (action) => {
+        void workspace.zoomEditorFont(action);
       },
     });
     return () => {

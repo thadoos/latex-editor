@@ -1,7 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { PdfPreview } from "./pdf-preview";
 
-const viewers: { readonly container: { scrollTop: number }; render: () => void }[] = [];
+const viewers: {
+  readonly container: { scrollTop: number };
+  readonly viewer: { currentScaleValue: string; increaseScale: Mock; decreaseScale: Mock };
+  render: () => void;
+}[] = [];
 
 vi.mock("pdfjs-dist/web/pdf_viewer.css", () => ({}));
 vi.mock("pdfjs-dist/build/pdf.worker.min.mjs?url", () => ({ default: "" }));
@@ -28,7 +32,9 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     currentScaleValue = "page-width";
     currentScale = 1;
     currentPageNumber = 1;
-    pagesCount = 1;
+    pagesCount = 0;
+    increaseScale = vi.fn();
+    decreaseScale = vi.fn();
     readonly container: { scrollTop: number };
     readonly eventBus: EventBus;
     constructor(options: { container: { scrollTop: number }; eventBus: EventBus }) {
@@ -36,6 +42,7 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
       this.eventBus = options.eventBus;
       viewers.push({
         container: options.container,
+        viewer: this,
         render: () => {
           this.eventBus.dispatch("pagerendered", { pageNumber: 1 });
         },
@@ -43,6 +50,7 @@ vi.mock("pdfjs-dist/web/pdf_viewer.mjs", () => {
     }
     setDocument(document: object | null) {
       if (document !== null) {
+        this.pagesCount = 1;
         queueMicrotask(() => {
           this.eventBus.dispatch("pagesinit", {});
         });
@@ -101,5 +109,59 @@ describe("PdfPreview.load", () => {
     await loading;
 
     expect(preview.scroller.scrollTop).toBe(400);
+  });
+});
+
+describe("PdfPreview.zoom", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    viewers.length = 0;
+  });
+
+  const create = () => {
+    vi.stubGlobal("document", { createElement: element, activeElement: null });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        readonly observe = () => undefined;
+      },
+    );
+    const noop = () => undefined;
+    return new PdfPreview(element() as unknown as HTMLElement, noop, noop, noop);
+  };
+
+  const calls = (spy: "increaseScale" | "decreaseScale") =>
+    viewers.map(({ viewer }) => viewer[spy].mock.calls.length);
+
+  it("zooms the front viewer and resets to fit width", async () => {
+    const preview = create();
+    const loading = preview.load(new Uint8Array());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    viewers.forEach(({ render }) => {
+      render();
+    });
+    await loading;
+    const front = viewers[1]?.viewer;
+
+    preview.zoom("in");
+    preview.zoom("out");
+    if (front !== undefined) {
+      front.currentScaleValue = "2";
+    }
+    preview.zoom("reset");
+
+    expect(calls("increaseScale")).toEqual([0, 1]);
+    expect(calls("decreaseScale")).toEqual([0, 1]);
+    expect(front?.currentScaleValue).toBe("page-width");
+  });
+
+  it("does nothing without a document", () => {
+    const preview = create();
+
+    preview.zoom("in");
+    preview.zoom("out");
+
+    expect(calls("increaseScale")).toEqual([0, 0]);
+    expect(calls("decreaseScale")).toEqual([0, 0]);
   });
 });

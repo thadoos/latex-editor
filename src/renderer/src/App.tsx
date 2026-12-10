@@ -12,7 +12,7 @@ import { TexSetup } from "./components/TexSetup";
 import { Toolbar } from "./components/Toolbar";
 import { UpdateToast } from "./components/UpdateToast";
 import { Welcome } from "./components/Welcome";
-import { findRegistry } from "./find/find-registry";
+import { paneRegistry } from "./panes/pane-registry";
 import { DEFAULT_LAYOUT } from "./workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
 
@@ -208,7 +208,7 @@ export function App() {
         return;
       }
       if (modifier && event.key.toLowerCase() === "g" && !event.defaultPrevented) {
-        const target = workspace.getSnapshot().dialog === null ? findRegistry.current() : null;
+        const target = workspace.getSnapshot().dialog === null ? paneRegistry.current() : null;
         if (target !== null) {
           event.preventDefault();
           (event.shiftKey ? target.previous : target.next)();

@@ -13,6 +13,7 @@ import {
 } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
 import type { SyncTexBox } from "../../../shared/api";
+import type { ZoomAction } from "../../../shared/zoom";
 import { NO_MATCHES, type FindCount } from "../find/find-count";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -333,6 +334,19 @@ export class PdfPreview {
 
   zoomOut(): void {
     this.#front.viewer.decreaseScale();
+  }
+
+  zoom(action: ZoomAction): void {
+    if (this.#front.viewer.pagesCount === 0) {
+      return;
+    }
+    if (action === "in") {
+      this.zoomIn();
+    } else if (action === "out") {
+      this.zoomOut();
+    } else {
+      this.fitWidth();
+    }
   }
 
   fitWidth(): void {
