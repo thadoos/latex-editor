@@ -67,6 +67,7 @@ async function openWorkspace() {
     getTexStatus: () => Promise.resolve({ state: "missing" }),
     updateSettings: () => Promise.resolve({ projectLayouts: {} }),
     openProject: () => Promise.resolve(PROJECT),
+    createProject: () => Promise.resolve(PROJECT),
     readFile: (path: string) => Promise.resolve(disk.get(path)),
     writeFile,
     readIndex: () => Promise.resolve(null),
@@ -225,5 +226,56 @@ describe("Workspace closing", () => {
 
     expect(editor.installUpdate).not.toHaveBeenCalled();
     expect(editor.workspace.getSnapshot().error).toContain(PATH);
+  });
+
+  it("keeps a tab open when its edits cannot be written", async () => {
+    const editor = await openWorkspace();
+    editor.writeFile.mockRejectedValue(new Error("disk full"));
+    editor.type("mine ");
+
+    await editor.workspace.closeFile(PATH);
+
+    expect(editor.workspace.getSnapshot().openPaths).toEqual([PATH]);
+    expect(editor.workspace.getSnapshot().error).toBe("disk full");
+    expect(editor.text()).toBe("mine one");
+  });
+
+  it("retries the save when a tab that failed to save is closed again", async () => {
+    const editor = await openWorkspace();
+    editor.writeFile.mockRejectedValueOnce(new Error("disk full"));
+    editor.type("mine ");
+    await editor.workspace.closeFile(PATH);
+    editor.workspace.dismissError();
+
+    await editor.workspace.closeFile(PATH);
+
+    expect(editor.disk.get(PATH)).toBe("mine one");
+    expect(editor.workspace.getSnapshot().openPaths).toEqual([]);
+  });
+
+  it.each([
+    ["opening", (workspace: Workspace) => workspace.openProject()],
+    ["creating", (workspace: Workspace) => workspace.createProject("article")],
+  ])("keeps unwritten edits instead of %s another project", async (_, switchProject) => {
+    const editor = await openWorkspace();
+    editor.writeFile.mockRejectedValue(new Error("disk full"));
+    editor.type("mine ");
+
+    await switchProject(editor.workspace);
+
+    expect(editor.workspace.getSnapshot().openPaths).toEqual([PATH]);
+    expect(editor.workspace.getSnapshot().error).toBe(`Save ${PATH} before switching projects.`);
+    expect(editor.text()).toBe("mine one");
+  });
+
+  it("retries a failed save when flushing again", async () => {
+    const editor = await openWorkspace();
+    editor.writeFile.mockRejectedValueOnce(new Error("disk full"));
+    editor.type("mine ");
+    await expect(editor.workspace.flushForClose()).resolves.toEqual([PATH]);
+
+    await expect(editor.workspace.flushForClose()).resolves.toEqual([]);
+
+    expect(editor.disk.get(PATH)).toBe("mine one");
   });
 });

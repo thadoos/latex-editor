@@ -13,6 +13,7 @@ import { IpcChannel, type ProjectInfo } from "../shared/api";
 import { ProjectSession } from "./project/session";
 import { writeTemplate } from "./project/templates";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
+import { switchOnceSaved } from "./switch-guard";
 import type { TexManager } from "./tex/tex-manager";
 import type { Updater } from "./updater";
 
@@ -337,18 +338,23 @@ export function registerIpc({
     broadcast,
     requestFlush,
     openRecent: (root) => {
-      void openRecent(root).then(
-        (project) => {
-          broadcast(IpcChannel.projectOpened, project);
+      const warn = (detail: string) => {
+        void dialog.showMessageBox({
+          type: "warning",
+          message: "The project could not be opened.",
+          detail,
+        });
+      };
+      const window = BrowserWindow.getAllWindows().at(0);
+      void switchOnceSaved(
+        () => (window === undefined ? Promise.resolve([]) : requestFlush(window.webContents)),
+        async () => {
+          broadcast(IpcChannel.projectOpened, await openRecent(root));
         },
-        (error: unknown) => {
-          void dialog.showMessageBox({
-            type: "warning",
-            message: "The project could not be opened.",
-            detail: error instanceof Error ? error.message : String(error),
-          });
-        },
-      );
+        warn,
+      ).catch((error: unknown) => {
+        warn(error instanceof Error ? error.message : String(error));
+      });
     },
   };
 }

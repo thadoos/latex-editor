@@ -192,8 +192,7 @@ export class Workspace {
   }
 
   async openProject(root?: string): Promise<void> {
-    await this.#saver.flushAll();
-    if (this.#blockedByConflict()) {
+    if (await this.#blockedByUnsaved()) {
       return;
     }
     const result = await this.#guard(() => this.api.openProject(root));
@@ -207,8 +206,7 @@ export class Workspace {
   }
 
   async createProject(templateId: string): Promise<void> {
-    await this.#saver.flushAll();
-    if (this.#blockedByConflict()) {
+    if (await this.#blockedByUnsaved()) {
       return;
     }
     const result = await this.#guard(() => this.api.createProject(templateId));
@@ -413,8 +411,11 @@ export class Workspace {
   }
 
   async closeFile(path: string): Promise<void> {
+    if (this.#snapshot.dirtyPaths.has(path)) {
+      this.#saver.schedule(path);
+    }
     await this.#saver.flush(path);
-    if (this.#snapshot.conflictPaths.has(path)) {
+    if (this.#snapshot.conflictPaths.has(path) || this.#snapshot.dirtyPaths.has(path)) {
       return;
     }
     const index = this.#snapshot.openPaths.indexOf(path);
@@ -560,6 +561,9 @@ export class Workspace {
   }
 
   async flushForClose(): Promise<readonly string[]> {
+    this.#snapshot.dirtyPaths.forEach((path) => {
+      this.#saver.schedule(path);
+    });
     do {
       await this.#saver.flushAll();
     } while (this.#saver.pendingCount > 0);
@@ -591,13 +595,18 @@ export class Workspace {
     this.#setConflict(path, false);
   }
 
-  #blockedByConflict(): boolean {
-    const path = [...this.#snapshot.conflictPaths].at(0);
+  async #blockedByUnsaved(): Promise<boolean> {
+    const unsaved = await this.flushForClose();
+    const conflicted = [...this.#snapshot.conflictPaths].at(0);
+    const path = conflicted ?? unsaved.at(0);
     if (path === undefined) {
       return false;
     }
     this.#update({
-      error: `Resolve the conflict in ${path} before switching projects.`,
+      error:
+        conflicted === undefined
+          ? `Save ${path} before switching projects.`
+          : `Resolve the conflict in ${path} before switching projects.`,
       dialog: null,
     });
     return true;
