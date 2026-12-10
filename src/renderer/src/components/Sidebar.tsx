@@ -162,7 +162,7 @@ export function Sidebar({
               strokeWidth="1.8"
               strokeLinecap="round"
               strokeLinejoin="round"
-              d="m7 10 5 5 5-5"
+              d="m7 15 5 5 5-5M7 9l5-5 5 5"
             />
           </svg>
         </button>
