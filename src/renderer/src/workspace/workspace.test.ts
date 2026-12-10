@@ -73,6 +73,7 @@ async function openWorkspace() {
     readIndex: () => Promise.resolve(null),
     setActiveFile: () => undefined,
     requestCompile: () => undefined,
+    syncToSource: () => Promise.resolve({ file: PATH, line: 1 }),
   };
   const workspace = new Workspace(api as unknown as LatexAppApi);
   const view = fakeView();
@@ -277,5 +278,21 @@ describe("Workspace closing", () => {
     await expect(editor.workspace.flushForClose()).resolves.toEqual([]);
 
     expect(editor.disk.get(PATH)).toBe("mine one");
+  });
+});
+
+describe("Workspace scroll sync events", () => {
+  it("reports editor jumps, but stays quiet for a jump coming from the PDF", async () => {
+    const { workspace } = await openWorkspace();
+    const events: string[] = [];
+    workspace.onEditorSync((event) => events.push(event));
+
+    await workspace.revealLine(PATH, 1);
+    expect(events.at(-1)).toBe("jump");
+
+    events.length = 0;
+    await workspace.syncToSource(1, 0, 0);
+    expect(events).toContain("quiet");
+    expect(events).not.toContain("jump");
   });
 });

@@ -97,6 +97,7 @@ const editorTheme = EditorView.theme({
 export interface EditorHooks {
   readonly onStateChanged: (state: EditorState) => void;
   readonly onDocChanged: (state: EditorState) => void;
+  readonly onContentShift: () => void;
   readonly getIndex: IndexGetter;
   readonly syncToPdf: () => void;
 }
@@ -104,6 +105,7 @@ export interface EditorHooks {
 export function latexExtensions({
   onStateChanged,
   onDocChanged,
+  onContentShift,
   getIndex,
   syncToPdf,
 }: EditorHooks): Extension[] {
@@ -141,6 +143,9 @@ export function latexExtensions({
     ]),
     EditorView.updateListener.of((update) => {
       onStateChanged(update.state);
+      if (update.docChanged) {
+        onContentShift();
+      }
       if (
         update.docChanged &&
         !update.transactions.some((transaction) => transaction.annotation(externalReload))

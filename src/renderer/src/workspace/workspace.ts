@@ -32,6 +32,8 @@ import {
 export const AUTOSAVE_DELAY_MS = 1000;
 export { isEditable, isOpenable, isPdf };
 
+export type EditorSyncEvent = "jump" | "quiet";
+
 export interface WorkspaceSnapshot {
   readonly project: ProjectInfo | null;
   readonly tree: readonly FileNode[];
@@ -116,6 +118,7 @@ export class Workspace {
   #layoutTimer: ReturnType<typeof setTimeout> | null = null;
   #indexTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #syncListeners = new Set<(boxes: readonly SyncTexBox[]) => void>();
+  readonly #editorSyncListeners = new Set<(event: EditorSyncEvent) => void>();
   readonly #pdfFileListeners = new Set<(path: string) => void>();
   readonly #listeners = new Set<() => void>();
   readonly #states = new Map<string, EditorState>();
@@ -185,6 +188,17 @@ export class Workspace {
   };
 
   readonly getSnapshot = (): WorkspaceSnapshot => this.#snapshot;
+
+  get editorView(): EditorView | null {
+    return this.#view;
+  }
+
+  onEditorSync(listener: (event: EditorSyncEvent) => void): () => void {
+    this.#editorSyncListeners.add(listener);
+    return () => {
+      this.#editorSyncListeners.delete(listener);
+    };
+  }
 
   attachView(view: EditorView | null): void {
     this.#view = view;
@@ -430,7 +444,11 @@ export class Workspace {
     this.#syncView();
   }
 
-  async revealLine(path: string, line: number | null): Promise<void> {
+  async revealLine(
+    path: string,
+    line: number | null,
+    syncEvent: EditorSyncEvent = "jump",
+  ): Promise<void> {
     await this.openFile(path);
     const view = this.#view;
     if (view === null || this.#snapshot.activePath !== path) {
@@ -442,6 +460,7 @@ export class Workspace {
       selection: EditorSelection.cursor(target.from),
       effects: EditorView.scrollIntoView(target.from, { y: "center" }),
     });
+    this.#emitEditorSync(syncEvent);
     view.focus();
   }
 
@@ -470,6 +489,7 @@ export class Workspace {
         selection: EditorSelection.range(from, to),
         effects: EditorView.scrollIntoView(from, { y: "center" }),
       });
+      this.#emitEditorSync("jump");
     }
     view.focus();
   }
@@ -507,7 +527,7 @@ export class Workspace {
   async syncToSource(page: number, x: number, y: number): Promise<void> {
     const location = await this.api.syncToSource(page, x, y).catch(() => null);
     if (location !== null) {
-      await this.revealLine(location.file, location.line);
+      await this.revealLine(location.file, location.line, "quiet");
     }
   }
 
@@ -612,10 +632,19 @@ export class Workspace {
     return true;
   }
 
+  #emitEditorSync(event: EditorSyncEvent): void {
+    this.#editorSyncListeners.forEach((listener) => {
+      listener(event);
+    });
+  }
+
   #createState(path: string, text: string): EditorState {
     return createLatexState(text, {
       onStateChanged: (state) => {
         this.#states.set(path, state);
+      },
+      onContentShift: () => {
+        this.#emitEditorSync("quiet");
       },
       onDocChanged: (state) => {
         this.pinTab(path);
@@ -765,6 +794,7 @@ export class Workspace {
     const path = this.#snapshot.activePath;
     const state = path === null ? undefined : this.#states.get(path);
     if (state !== undefined && view.state !== state) {
+      this.#emitEditorSync("quiet");
       view.setState(state);
     }
   }

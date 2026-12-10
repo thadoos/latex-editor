@@ -105,6 +105,8 @@ const PINCH_DRAWING_DELAY_MS = 400;
 const LINE_HEIGHT_PX = 16;
 const FIND_PENDING = 3;
 
+export type PreviewSyncEvent = "scroll" | "quiet";
+
 export type InverseSearchHandler = (page: number, x: number, y: number) => void;
 
 function createLayer(host: HTMLElement): Layer {
@@ -161,6 +163,7 @@ export class PdfPreview {
   #pinchScale: number | null = null;
   #pinchLastEvent = 0;
   #findQuery: PdfFindQuery | null = null;
+  readonly #syncListeners = new Set<(event: PreviewSyncEvent) => void>();
 
   constructor(
     host: HTMLElement,
@@ -186,6 +189,16 @@ export class PdfPreview {
         },
         { passive: false },
       );
+      layer.container.addEventListener("scroll", () => {
+        if (layer === this.#front) {
+          this.#emitSync("scroll");
+        }
+      });
+      layer.eventBus.on("scalechanging", () => {
+        if (layer === this.#front) {
+          this.#emitSync("quiet");
+        }
+      });
       layer.container.addEventListener("dblclick", (event) => {
         if (layer === this.#front) {
           this.#inverseSearch(layer, event);
@@ -210,6 +223,7 @@ export class PdfPreview {
     }
     this.#showFront();
     this.#resizeObserver = new ResizeObserver(() => {
+      this.#emitSync("quiet");
       for (const layer of this.#layers) {
         const scaleValue = layer.viewer.currentScaleValue;
         if (layer.loaded !== null && RELATIVE_SCALE_VALUES.has(scaleValue)) {
@@ -226,6 +240,29 @@ export class PdfPreview {
 
   get #back(): Layer {
     return this.#layers[this.#frontIndex === 0 ? 1 : 0];
+  }
+
+  get scroller(): HTMLDivElement {
+    return this.#front.container;
+  }
+
+  offsetOf(page: number, y: number): number | null {
+    const { viewer, loaded } = this.#front;
+    const pageView =
+      loaded === null ? undefined : (viewer.getPageView(page - 1) as PageViewLike | undefined);
+    if (pageView === undefined) {
+      return null;
+    }
+    const [, y0, , y1] = pageView.viewport.viewBox;
+    const { div } = pageView;
+    return div.offsetTop + div.clientTop + (y / (y1 - y0)) * div.clientHeight;
+  }
+
+  onSyncEvent(listener: (event: PreviewSyncEvent) => void): () => void {
+    this.#syncListeners.add(listener);
+    return () => {
+      this.#syncListeners.delete(listener);
+    };
   }
 
   async load(data: Uint8Array): Promise<void> {
@@ -283,6 +320,7 @@ export class PdfPreview {
     }
 
     const focused = document.activeElement === front.container;
+    this.#emitSync("quiet");
     this.#frontIndex = this.#frontIndex === 0 ? 1 : 0;
     this.#showFront();
     this.#replaceDocument(front, null);
@@ -349,6 +387,7 @@ export class PdfPreview {
     const [x0, y0, x1, y1] = pageView.viewport.viewBox;
     const pageWidth = x1 - x0;
     const pageHeight = y1 - y0;
+    this.#emitSync("quiet");
     layer.viewer.scrollPageIntoView({
       pageNumber: first.page,
       destArray: [null, { name: "XYZ" }, x0, y1 - first.y, null],
@@ -381,6 +420,12 @@ export class PdfPreview {
       this.#replaceDocument(layer, null);
       layer.container.remove();
     }
+  }
+
+  #emitSync(event: PreviewSyncEvent): void {
+    this.#syncListeners.forEach((listener) => {
+      listener(event);
+    });
   }
 
   #dispatchFind(

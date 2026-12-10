@@ -4,17 +4,22 @@ import { isPdf } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { PdfFind } from "./find/PdfFind";
 import { PdfToolbar } from "./PdfToolbar";
+import type { SyncMap } from "../../../shared/api";
+import { useScrollSync } from "../sync/use-scroll-sync";
 import { NO_MATCHES } from "../find/find-count";
 
 export function PreviewPane() {
   const workspace = useWorkspace();
-  const { compile, project, activePath } = useWorkspaceSnapshot();
+  const { compile, project, activePath, layout, settings } = useWorkspaceSnapshot();
   const hostRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<PdfPreview | null>(null);
   const loadedVersion = useRef(0);
   const [view, setView] = useState<PreviewViewState>(EMPTY_VIEW);
   const [findCount, setFindCount] = useState(NO_MATCHES);
   const surfaceRef = useRef<HTMLElement>(null);
+  const [syncMap, setSyncMap] = useState<SyncMap | null>(null);
+  const isSplit = layout.viewMode === "split";
+  const follows = settings?.scrollSync ?? false;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -38,6 +43,7 @@ export function PreviewPane() {
       preview.destroy();
       previewRef.current = null;
       loadedVersion.current = 0;
+      setSyncMap(null);
     };
   }, [project?.root, workspace]);
 
@@ -50,11 +56,17 @@ export function PreviewPane() {
     loadedVersion.current = version;
     void window.latexApp.readPdf().then((result) => {
       if (result !== null && previewRef.current === preview && loadedVersion.current === version) {
-        return preview.load(result.pdf);
+        return preview.load(result.pdf).then(() => {
+          if (previewRef.current === preview && loadedVersion.current === version) {
+            setSyncMap(result.syncMap);
+          }
+        });
       }
       return undefined;
     });
   }, [compile.pdfVersion, workspace]);
+
+  useScrollSync(previewRef, syncMap, isSplit && follows);
 
   const hasPdf = view.pagesCount > 0;
 
@@ -70,6 +82,22 @@ export function PreviewPane() {
         >
           Sync
         </button>
+        {isSplit && (
+          <button
+            type="button"
+            className={`text-button ${follows ? "text-button--active" : ""}`}
+            aria-pressed={follows}
+            disabled={syncMap === null}
+            title={
+              syncMap === null
+                ? "Scroll sync needs a successful compile"
+                : "Scroll the editor and PDF together"
+            }
+            onClick={() => void workspace.updateSettings({ scrollSync: !follows })}
+          >
+            Follow
+          </button>
+        )}
       </PdfToolbar>
       <div className="preview-host" ref={hostRef} />
       <PdfFind
