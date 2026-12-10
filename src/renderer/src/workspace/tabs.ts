@@ -48,3 +48,13 @@ export function reorderTab(tabs: Tabs, path: string, before: string | null): Tab
   }
   return pinTab({ openPaths, previewPath: tabs.previewPath }, path);
 }
+
+export function recentOrder(
+  recent: readonly string[],
+  openPaths: readonly string[],
+  activePath: string | null,
+): readonly string[] {
+  return [...new Set([activePath, ...recent, ...openPaths])].filter(
+    (path): path is string => path !== null && openPaths.includes(path),
+  );
+}

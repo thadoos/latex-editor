@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useWorkspace, useWorkspaceSnapshot } from "../../workspace/workspace-context";
 import { CommandPalette } from "../palette/CommandPalette";
 import { SearchPalette } from "../search/SearchPalette";
+import { TabSwitcherPopup } from "../switcher/TabSwitcherPopup";
 
 function focus(target: Element | null): void {
   if (target instanceof HTMLElement) {
@@ -28,6 +29,9 @@ export function QuickPopup() {
     focus(restoreTarget);
   };
 
+  if (dialog === "tab-switcher") {
+    return <TabSwitcherPopup onDismiss={dismiss} />;
+  }
   return dialog === "search" ? (
     <SearchPalette onDismiss={dismiss} />
   ) : (

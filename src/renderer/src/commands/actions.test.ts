@@ -45,6 +45,7 @@ const WELCOME: WorkspaceSnapshot = {
   update: null,
   layout: DEFAULT_LAYOUT,
   dialog: null,
+  tabSwitcher: null,
 };
 
 const EDITING: WorkspaceSnapshot = {

@@ -24,11 +24,13 @@ import {
   closeTab,
   openTab,
   pinTab,
+  recentOrder,
   reorderTab,
   replacedByOpen,
   type OpenMode,
   type Tabs,
 } from "./tabs";
+import { retainTabs, startSwitcher, stepSwitcher, type TabSwitcher } from "./tab-switcher";
 import { zoomedFontSize, type ZoomAction } from "../../../shared/zoom";
 
 export const AUTOSAVE_DELAY_MS = 1000;
@@ -53,10 +55,18 @@ export interface WorkspaceSnapshot {
   readonly update: UpdateStatus | null;
   readonly layout: ProjectLayout;
   readonly dialog: WorkspaceDialog;
+  readonly tabSwitcher: TabSwitcher | null;
 }
 
 export type WorkspaceDialog =
-  "settings" | "shortcuts" | "new-project" | "switch-project" | "search" | "command-palette" | null;
+  | "settings"
+  | "shortcuts"
+  | "new-project"
+  | "switch-project"
+  | "search"
+  | "command-palette"
+  | "tab-switcher"
+  | null;
 
 export const DEFAULT_LAYOUT: ProjectLayout = {
   sidebarWidth: 232,
@@ -116,7 +126,9 @@ export class Workspace {
     update: null,
     layout: DEFAULT_LAYOUT,
     dialog: null,
+    tabSwitcher: null,
   };
+  #recentPaths: readonly string[] = [];
   #layoutTimer: ReturnType<typeof setTimeout> | null = null;
   #indexTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #syncListeners = new Set<(boxes: readonly SyncTexBox[]) => void>();
@@ -357,6 +369,7 @@ export class Workspace {
     if (active !== null && toOpen.includes(active)) {
       await this.openFile(active, "permanent");
     }
+    this.#recentPaths = recentOrder([], this.#snapshot.openPaths, this.#snapshot.activePath);
   }
 
   #scheduleLayoutSave(): void {
@@ -449,6 +462,45 @@ export class Workspace {
     if (path !== undefined && path !== this.#snapshot.activePath) {
       void this.openFile(path);
     }
+  }
+
+  stepTabSwitcher(backwards: boolean): void {
+    const { dialog, tabSwitcher, openPaths, activePath } = this.#snapshot;
+    if (tabSwitcher !== null) {
+      this.#update({ tabSwitcher: stepSwitcher(tabSwitcher, backwards) });
+      return;
+    }
+    if (dialog !== null) {
+      return;
+    }
+    const started = startSwitcher(recentOrder(this.#recentPaths, openPaths, activePath), backwards);
+    if (started !== null) {
+      this.#update({ dialog: "tab-switcher", tabSwitcher: started });
+    }
+  }
+
+  highlightTab(index: number): void {
+    const { tabSwitcher } = this.#snapshot;
+    if (tabSwitcher !== null && tabSwitcher.index !== index) {
+      this.#update({ tabSwitcher: { paths: tabSwitcher.paths, index } });
+    }
+  }
+
+  async commitTabSwitcher(): Promise<string | null> {
+    const { tabSwitcher } = this.#snapshot;
+    const path = tabSwitcher?.paths[tabSwitcher.index];
+    if (path === undefined) {
+      return null;
+    }
+    this.#update({ dialog: null });
+    await this.openFile(path);
+    if (this.#snapshot.activePath !== path || this.#snapshot.dialog !== null) {
+      return null;
+    }
+    if (!isPdf(path)) {
+      this.#view?.focus();
+    }
+    return path;
   }
 
   moveTab(path: string, before: string | null): void {
@@ -844,6 +896,22 @@ export class Workspace {
     }
   }
 
+  #settleTabSwitcher(): void {
+    const { dialog, tabSwitcher, openPaths } = this.#snapshot;
+    if (tabSwitcher === null) {
+      return;
+    }
+    const shown = dialog === "tab-switcher";
+    const next = shown ? retainTabs(tabSwitcher, openPaths) : null;
+    if (next !== tabSwitcher) {
+      this.#snapshot = {
+        ...this.#snapshot,
+        tabSwitcher: next,
+        dialog: shown && next === null ? null : dialog,
+      };
+    }
+  }
+
   #syncView(): void {
     const view = this.#view;
     if (view === null) {
@@ -880,6 +948,11 @@ export class Workspace {
     if (wasVimMode !== this.#vimMode()) {
       this.#applyVimMode();
     }
+    if (tabsChanged) {
+      const { openPaths, activePath } = this.#snapshot;
+      this.#recentPaths = recentOrder(this.#recentPaths, openPaths, activePath);
+    }
+    this.#settleTabSwitcher();
     if (tabsChanged && patch.project === undefined) {
       this.#scheduleLayoutSave();
     }

@@ -2255,6 +2255,18 @@ input {
   outline: none;
 }
 
+.search-panel:focus-visible {
+  outline: none;
+}
+
+.search-panel__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 400;
+}
+
 .search-panel__header--divided {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--hairline);

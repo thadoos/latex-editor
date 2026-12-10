@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, openTab, pinTab, reorderTab, replacedByOpen, type Tabs } from "./tabs";
+import {
+  closeTab,
+  openTab,
+  pinTab,
+  recentOrder,
+  reorderTab,
+  replacedByOpen,
+  type Tabs,
+} from "./tabs";
 
 const tabs: Tabs = { openPaths: ["a.tex", "b.tex", "c.tex"], previewPath: "b.tex" };
 
@@ -72,5 +80,29 @@ describe("reorderTab", () => {
   it("does nothing when the order is unchanged", () => {
     expect(reorderTab(tabs, "b.tex", "c.tex")).toBe(tabs);
     expect(reorderTab(tabs, "missing.tex", null)).toBe(tabs);
+  });
+});
+
+describe("recentOrder", () => {
+  const open = ["a.tex", "b.tex", "c.tex"];
+
+  it("puts the active file first and the rest in tab order without history", () => {
+    expect(recentOrder([], open, "b.tex")).toEqual(["b.tex", "a.tex", "c.tex"]);
+  });
+
+  it("keeps the earlier order behind the newly active file", () => {
+    expect(recentOrder(["c.tex", "a.tex", "b.tex"], open, "b.tex")).toEqual([
+      "b.tex",
+      "c.tex",
+      "a.tex",
+    ]);
+  });
+
+  it("drops closed files", () => {
+    expect(recentOrder(["gone.tex", "c.tex"], open, "a.tex")).toEqual(["a.tex", "c.tex", "b.tex"]);
+  });
+
+  it("is empty without tabs", () => {
+    expect(recentOrder(["a.tex"], [], null)).toEqual([]);
   });
 });

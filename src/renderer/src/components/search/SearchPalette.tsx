@@ -5,6 +5,7 @@ import { rankFiles } from "../../search/rank-files";
 import { buildGroups, type ResultItem, type SearchType } from "../../search/search-items";
 import { useTextSearch } from "../../search/use-text-search";
 import { useWorkspace, useWorkspaceSnapshot } from "../../workspace/workspace-context";
+import { focusOpenPdf } from "../focus-open-pdf";
 import { handleListKey } from "../popup/list-keys";
 import { PopupPanel } from "../popup/PopupPanel";
 import { SearchResultRow } from "./SearchResultRow";
@@ -22,10 +23,6 @@ function openablePaths(nodes: readonly FileNode[]): string[] {
     }
     return isOpenable(node.path) ? [node.path] : [];
   });
-}
-
-function focusOpenPdf(): void {
-  document.querySelector<HTMLElement>(".pdf-file:not([hidden]) .pdf-layer--front")?.focus();
 }
 
 interface SearchPaletteProps {
@@ -99,13 +96,15 @@ export function SearchPalette({ onDismiss }: SearchPaletteProps) {
   return (
     <PopupPanel
       label="Search"
-      inputLabel="Search files and text"
       closeLabel="Close search"
-      placeholder="Search"
-      query={query}
-      onQueryChange={(next) => {
-        setQuery(next);
-        setHighlighted(0);
+      input={{
+        label: "Search files and text",
+        placeholder: "Search",
+        query,
+        onQueryChange: (next) => {
+          setQuery(next);
+          setHighlighted(0);
+        },
       }}
       onKeyDown={onKeyDown}
       onDismiss={onDismiss}

@@ -41,7 +41,9 @@ interface FakeSettings {
   vimMode: boolean;
 }
 
-async function openWorkspace(overrides: { getSettings?: () => Promise<FakeSettings> } = {}) {
+async function openWorkspace(
+  overrides: { getSettings?: () => Promise<FakeSettings>; project?: ProjectInfo } = {},
+) {
   const disk = new Map([
     [PATH, "one"],
     ["other.tex", "two"],
@@ -80,7 +82,7 @@ async function openWorkspace(overrides: { getSettings?: () => Promise<FakeSettin
       settings = { ...settings, ...patch };
       return Promise.resolve(settings);
     },
-    openProject: () => Promise.resolve(PROJECT),
+    openProject: () => Promise.resolve(overrides.project ?? PROJECT),
     createProject: () => Promise.resolve(PROJECT),
     readFile: (path: string) => Promise.resolve(disk.get(path)),
     writeFile,
@@ -144,6 +146,165 @@ describe("Workspace tab switching", () => {
 
     expect(shown.selection.main).toMatchObject({ anchor: cursor, head: cursor });
     expect(editor.view.state).toBe(shown);
+  });
+});
+
+describe("Workspace tab switcher", () => {
+  async function openThree() {
+    const editor = await openWorkspace();
+    await editor.workspace.openFile("other.tex", "permanent");
+    await editor.workspace.openFile("figure.pdf");
+    return {
+      ...editor,
+      switcher: () => editor.workspace.getSnapshot().tabSwitcher,
+      active: () => editor.workspace.getSnapshot().activePath,
+    };
+  }
+
+  it("lists the tabs by recency with the previous one selected", async () => {
+    const editor = await openThree();
+    await editor.workspace.openFile(PATH);
+
+    editor.workspace.stepTabSwitcher(false);
+
+    expect(editor.workspace.getSnapshot().dialog).toBe("tab-switcher");
+    expect(editor.switcher()).toEqual({ paths: [PATH, "figure.pdf", "other.tex"], index: 1 });
+  });
+
+  it("selects the least recent tab when opened backwards", async () => {
+    const editor = await openThree();
+
+    editor.workspace.stepTabSwitcher(true);
+
+    expect(editor.switcher()?.index).toBe(2);
+  });
+
+  it("selects the only tab", async () => {
+    const editor = await openWorkspace();
+
+    editor.workspace.stepTabSwitcher(false);
+
+    expect(editor.workspace.getSnapshot().tabSwitcher).toEqual({ paths: [PATH], index: 0 });
+  });
+
+  it("stays closed without tabs", async () => {
+    const editor = await openWorkspace();
+    await editor.workspace.closeFile(PATH);
+
+    editor.workspace.stepTabSwitcher(false);
+
+    expect(editor.workspace.getSnapshot().dialog).toBeNull();
+    expect(editor.workspace.getSnapshot().tabSwitcher).toBeNull();
+  });
+
+  it("stays closed while another dialog is open", async () => {
+    const editor = await openThree();
+    editor.workspace.setDialog("search");
+
+    editor.workspace.stepTabSwitcher(false);
+
+    expect(editor.workspace.getSnapshot().dialog).toBe("search");
+    expect(editor.switcher()).toBeNull();
+  });
+
+  it("steps and wraps in both directions", async () => {
+    const editor = await openThree();
+    editor.workspace.stepTabSwitcher(false);
+
+    editor.workspace.stepTabSwitcher(false);
+    editor.workspace.stepTabSwitcher(false);
+    expect(editor.switcher()?.index).toBe(0);
+    editor.workspace.stepTabSwitcher(true);
+    expect(editor.switcher()?.index).toBe(2);
+  });
+
+  it("opens the highlighted tab without pinning or changing the view", async () => {
+    const editor = await openThree();
+    editor.workspace.setLayout({ viewMode: "preview" });
+    editor.workspace.stepTabSwitcher(false);
+    editor.workspace.highlightTab(2);
+    const focus = vi.spyOn(editor.view, "focus");
+
+    await expect(editor.workspace.commitTabSwitcher()).resolves.toBe(PATH);
+
+    expect(editor.active()).toBe(PATH);
+    expect(editor.workspace.getSnapshot()).toMatchObject({
+      dialog: null,
+      tabSwitcher: null,
+      previewPath: "figure.pdf",
+      openPaths: [PATH, "other.tex", "figure.pdf"],
+      layout: { viewMode: "preview" },
+    });
+    expect(focus).toHaveBeenCalled();
+  });
+
+  it("leaves focusing a PDF to the caller", async () => {
+    const editor = await openThree();
+    await editor.workspace.openFile(PATH);
+    editor.workspace.stepTabSwitcher(false);
+    const focus = vi.spyOn(editor.view, "focus");
+
+    await expect(editor.workspace.commitTabSwitcher()).resolves.toBe("figure.pdf");
+
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it("does nothing on commit when closed", async () => {
+    const editor = await openThree();
+
+    await expect(editor.workspace.commitTabSwitcher()).resolves.toBeNull();
+
+    expect(editor.active()).toBe("figure.pdf");
+  });
+
+  it("forgets the switcher when the dialog is dismissed or replaced", async () => {
+    const editor = await openThree();
+    editor.workspace.stepTabSwitcher(false);
+
+    editor.workspace.setDialog("command-palette");
+
+    expect(editor.switcher()).toBeNull();
+  });
+
+  it("drops tabs that close while open and keeps the highlight", async () => {
+    const editor = await openThree();
+    editor.workspace.stepTabSwitcher(true);
+
+    await editor.workspace.closeFile("other.tex");
+
+    expect(editor.switcher()).toEqual({ paths: ["figure.pdf", PATH], index: 1 });
+  });
+
+  it("closes the switcher when the last tab closes", async () => {
+    const editor = await openWorkspace();
+    editor.workspace.stepTabSwitcher(false);
+
+    await editor.workspace.closeFile(PATH);
+
+    expect(editor.workspace.getSnapshot().dialog).toBeNull();
+    expect(editor.workspace.getSnapshot().tabSwitcher).toBeNull();
+  });
+
+  it("starts from the active file and tab order after restoring a project", async () => {
+    const openPaths = ["a.tex", "b.tex", "c.tex"];
+    const editor = await openWorkspace({
+      project: {
+        ...PROJECT,
+        tree: openPaths.map((path) => ({ name: path, path, kind: "file" as const })),
+      },
+      getSettings: () =>
+        Promise.resolve({
+          projectLayouts: { [PROJECT.root]: { openPaths, activePath: "b.tex" } },
+          editorFontSize: 13,
+          vimMode: false,
+        }),
+    });
+    await editor.workspace.closeFile(PATH);
+    await editor.workspace.openProject();
+
+    editor.workspace.stepTabSwitcher(false);
+
+    expect(editor.workspace.getSnapshot().tabSwitcher?.paths).toEqual(["b.tex", "a.tex", "c.tex"]);
   });
 });
 

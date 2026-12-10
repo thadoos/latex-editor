@@ -29,6 +29,12 @@ export function PopupRow({ selected, onHover, onChoose, children }: PopupRowProp
       }}
       onPointerMove={onHover}
       onClick={onChoose}
+      onContextMenu={(event) => {
+        if (event.ctrlKey) {
+          event.preventDefault();
+          onChoose();
+        }
+      }}
     >
       {children}
     </button>

@@ -91,13 +91,15 @@ export function CommandPalette({ onDismiss }: CommandPaletteProps) {
   return (
     <PopupPanel
       label="Command palette"
-      inputLabel={setting === null ? "Search actions and settings" : setting.label}
       closeLabel="Close command palette"
-      placeholder={setting === null ? "Type a command" : "Choose an option"}
-      query={query}
+      input={{
+        label: setting === null ? "Search actions and settings" : setting.label,
+        placeholder: setting === null ? "Type a command" : "Choose an option",
+        query,
+        onQueryChange: changeQuery,
+      }}
       scope={setting?.label ?? null}
       divided
-      onQueryChange={changeQuery}
       onKeyDown={onKeyDown}
       onDismiss={onDismiss}
       footer={

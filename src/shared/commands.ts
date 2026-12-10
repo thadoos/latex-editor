@@ -5,7 +5,13 @@ export interface CommandDefinition {
   readonly accelerator?: string;
 }
 
-export type AppShortcutId = "save-and-compile" | "find-next" | "find-previous" | "go-to-tab";
+export type AppShortcutId =
+  | "save-and-compile"
+  | "find-next"
+  | "find-previous"
+  | "go-to-tab"
+  | "switch-tab"
+  | "switch-tab-backwards";
 
 export interface Shortcut {
   readonly label: string;
@@ -22,6 +28,8 @@ export const appShortcuts: Readonly<Record<AppShortcutId, CommandDefinition>> = 
   "find-next": { label: "Find Next", accelerator: "CmdOrCtrl+G" },
   "find-previous": { label: "Find Previous", accelerator: "CmdOrCtrl+Shift+G" },
   "go-to-tab": { label: "Go to Tab", accelerator: "CmdOrCtrl+1–9" },
+  "switch-tab": { label: "Switch to Recent Tab", accelerator: "Ctrl+Tab" },
+  "switch-tab-backwards": { label: "Switch Tab in Reverse", accelerator: "Ctrl+Shift+Tab" },
 };
 
 export function commandDefinitions(
@@ -95,7 +103,7 @@ const SHORTCUT_LAYOUT: readonly {
     ],
   },
   { title: "Build", ids: ["compile", "save-and-compile", "sync-to-pdf"] },
-  { title: "Tabs", ids: ["close-tab", "go-to-tab"] },
+  { title: "Tabs", ids: ["close-tab", "go-to-tab", "switch-tab", "switch-tab-backwards"] },
 ];
 
 export function shortcutGroups(platform: string): ShortcutGroup[] {

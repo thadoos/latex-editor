@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { runMenuCommand } from "./commands/actions";
+import { attachTabSwitcherKeys } from "./commands/tab-switcher-keys";
 import { isShiftedZoomIn } from "./commands/zoom-keys";
 import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
@@ -7,6 +8,7 @@ import { NewProjectDialog } from "./components/NewProjectDialog";
 import { QuickPopup } from "./components/popup/QuickPopup";
 import { PreviewPane } from "./components/PreviewPane";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { commitTabSwitch } from "./components/switcher/commit-tab-switch";
 import { Sidebar } from "./components/Sidebar";
 import { Splitter } from "./components/Splitter";
 import { TexSetup } from "./components/TexSetup";
@@ -228,11 +230,18 @@ export function App() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
+    const detachTabSwitcher = attachTabSwitcherKeys(window, workspace, {
+      isBlocked: () => document.querySelector('[role="dialog"], [role="menu"]') !== null,
+      commit: () => {
+        commitTabSwitch(workspace);
+      },
+    });
     const unsubscribe = window.latexApp.onMenuCommand((command) => {
       runMenuCommand(workspace, command);
     });
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      detachTabSwitcher();
       unsubscribe();
     };
   }, [workspace]);
@@ -267,9 +276,9 @@ export function App() {
       )}
       {dialog === "new-project" && <NewProjectDialog />}
       {(dialog === "settings" || dialog === "shortcuts") && <SettingsDialog />}
-      {(dialog === "command-palette" || (dialog === "search" && project !== null)) && (
-        <QuickPopup />
-      )}
+      {(dialog === "command-palette" ||
+        dialog === "tab-switcher" ||
+        (dialog === "search" && project !== null)) && <QuickPopup />}
       <UpdateToast />
       <TexSetup />
     </div>

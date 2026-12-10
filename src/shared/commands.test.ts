@@ -82,6 +82,16 @@ describe("shortcutGroups", () => {
     },
   );
 
+  it.each([
+    ["darwin", ["⌃Tab", "⌃⇧Tab"]],
+    ["win32", ["Ctrl+Tab", "Ctrl+Shift+Tab"]],
+    ["linux", ["Ctrl+Tab", "Ctrl+Shift+Tab"]],
+  ])("lists the tab switcher with the physical Ctrl key on %s", (platform, keys) => {
+    const tabs = shortcutGroups(platform).find((group) => group.title === "Tabs");
+
+    expect(tabs?.shortcuts.map((shortcut) => shortcut.keys)).toEqual(expect.arrayContaining(keys));
+  });
+
   it("lists the zoom shortcuts", () => {
     expect(listedKeys("darwin")).toEqual(expect.arrayContaining(["⌘=", "⌘-", "⌘0"]));
   });
