@@ -35,6 +35,7 @@ export function EditorPane() {
   const { openPaths, activePath, previewPath, dirtyPaths, settings } = useWorkspaceSnapshot();
   const editorFontSize = settings?.editorFontSize;
   const hostRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
@@ -78,6 +79,12 @@ export function EditorPane() {
     workspace.editorView?.requestMeasure();
   }, [editorFontSize, workspace]);
 
+  useLayoutEffect(() => {
+    tabsRef.current
+      ?.querySelector(".tab--active")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activePath, openPaths]);
+
   const endDrag = () => {
     setDragged(null);
     setDropTarget(null);
@@ -94,7 +101,7 @@ export function EditorPane() {
 
   return (
     <section className="editor-pane">
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" ref={tabsRef}>
         {openPaths.map((path, index) => {
           const number = shortcutNumber(index, openPaths.length);
           const indicator =
