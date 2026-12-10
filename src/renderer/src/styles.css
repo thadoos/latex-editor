@@ -244,7 +244,7 @@ input {
   min-height: 0;
   padding: 0 var(--card-gap) var(--card-gap) 2px;
   gap: var(--card-gap);
-  background: var(--sidebar);
+  background: var(--canvas);
 }
 
 .toolbar {
@@ -616,7 +616,7 @@ input {
 }
 
 .shell > .splitter {
-  background: var(--sidebar);
+  background: var(--canvas);
 }
 
 .shell > .splitter::after {
