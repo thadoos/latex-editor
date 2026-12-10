@@ -132,6 +132,14 @@ export interface UpdateStatus {
   readonly message: string | null;
 }
 
+export interface SyncAnchor {
+  readonly line: number;
+  readonly page: number;
+  readonly y: number;
+}
+
+export type SyncMap = Readonly<Record<string, readonly SyncAnchor[]>>;
+
 export interface SyncTexBox {
   readonly page: number;
   readonly x: number;
