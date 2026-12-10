@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
-import { CompileStatus } from "./CompileStatus";
 import { FileTree } from "./FileTree";
 
 type SidebarView = "files" | "outline" | "bibliography";
@@ -119,7 +118,6 @@ export function Sidebar() {
         <span className="sidebar__project-name" title={project.root}>
           {project.name}
         </span>
-        <CompileStatus />
       </div>
       <div className="sidebar__tabs" role="tablist">
         {VIEWS.map((item) => (

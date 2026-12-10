@@ -312,6 +312,14 @@ export class Workspace {
     this.#syncView();
   }
 
+  selectTab(position: number): void {
+    const { openPaths } = this.#snapshot;
+    const path = position >= 9 ? openPaths.at(-1) : openPaths[position - 1];
+    if (path !== undefined && path !== this.#snapshot.activePath) {
+      void this.openFile(path);
+    }
+  }
+
   async closeFile(path: string): Promise<void> {
     await this.#saver.flush(path);
     const index = this.#snapshot.openPaths.indexOf(path);

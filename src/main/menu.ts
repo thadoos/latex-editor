@@ -80,9 +80,9 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
     {
       label: "View",
       submenu: [
-        command("Source Only", "view-source", "CmdOrCtrl+1"),
-        command("Source and Preview", "view-split", "CmdOrCtrl+2"),
-        command("Preview Only", "view-preview", "CmdOrCtrl+3"),
+        command("Source Only", "view-source", "CmdOrCtrl+Alt+1"),
+        command("Source and Preview", "view-split", "CmdOrCtrl+Alt+2"),
+        command("Preview Only", "view-preview", "CmdOrCtrl+Alt+3"),
         { type: "separator" },
         command("Show Position in PDF", "sync-to-pdf", "CmdOrCtrl+Alt+J"),
         { type: "separator" },

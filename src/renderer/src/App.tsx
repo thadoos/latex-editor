@@ -16,7 +16,7 @@ import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-contex
 
 const SIDEBAR_RANGE = [160, 420] as const;
 const EDITOR_RANGE = [0.2, 0.8] as const;
-const SPLITTER_WIDTH = 5;
+const SPLITTER_WIDTH = 8;
 
 function clamp(value: number, [min, max]: readonly [number, number]): number {
   return Math.min(Math.max(value, min), max);
@@ -155,9 +155,16 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      const modifier = event.metaKey || event.ctrlKey;
+      if (modifier && event.key.toLowerCase() === "s") {
         event.preventDefault();
         void workspace.saveAllAndCompile();
+        return;
+      }
+      const digit = /^Digit([1-9])$/.exec(event.code);
+      if (modifier && !event.altKey && !event.shiftKey && digit !== null) {
+        event.preventDefault();
+        workspace.selectTab(Number(digit[1]));
       }
     };
     window.addEventListener("keydown", onKeyDown);
