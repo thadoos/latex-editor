@@ -11,6 +11,7 @@ const SETTINGS: AppSettings = {
   theme: "system",
   sidebarStyle: "translucent",
   sidebarCollapsed: false,
+  scrollSync: true,
   updateChannel: "stable",
   recentProjects: [],
   projectLayouts: {},

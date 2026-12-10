@@ -10,6 +10,12 @@ import {
 } from "./app-settings";
 
 describe("parseAppSettings", () => {
+  it("turns scroll sync on unless explicitly disabled", () => {
+    expect(parseAppSettings("{}").scrollSync).toBe(true);
+    expect(parseAppSettings('{"scrollSync":false}').scrollSync).toBe(false);
+    expect(sanitiseSettingsPatch({ scrollSync: false })).toEqual({ scrollSync: false });
+  });
+
   it("keeps valid values and replaces invalid ones with defaults", () => {
     const parsed = parseAppSettings(
       JSON.stringify({
@@ -37,6 +43,7 @@ describe("parseAppSettings", () => {
       theme: "system",
       sidebarStyle: "translucent",
       sidebarCollapsed: false,
+      scrollSync: true,
       updateChannel: "beta",
       recentProjects: ["/a", "/b"],
       projectLayouts: {

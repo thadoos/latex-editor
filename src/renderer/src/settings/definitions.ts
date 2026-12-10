@@ -1,6 +1,6 @@
 import type { AppSettings, LatexAppApi } from "../../../shared/api";
 
-export type SettingId = "theme" | "sidebar-style" | "tex-source" | "update-channel";
+export type SettingId = "theme" | "sidebar-style" | "scroll-sync" | "tex-source" | "update-channel";
 
 export interface SettingActions {
   readonly updateSettings: (patch: Parameters<LatexAppApi["updateSettings"]>[0]) => void;
@@ -109,8 +109,22 @@ const UPDATE_CHANNEL = defineSetting<AppSettings["updateChannel"]>({
   },
 });
 
+const SCROLL_SYNC = defineSetting<"on" | "off">({
+  id: "scroll-sync",
+  label: "Scroll Sync",
+  hint: "Scrolling the editor or the PDF moves the other.",
+  options: [
+    { value: "on", label: "On" },
+    { value: "off", label: "Off" },
+  ],
+  value: (settings) => (settings.scrollSync ? "on" : "off"),
+  apply: (value, actions) => {
+    actions.updateSettings({ scrollSync: value === "on" });
+  },
+});
+
 export function settingDefinitions(platform: string): readonly SettingDefinition[] {
   return platform === "darwin"
-    ? [THEME, SIDEBAR_STYLE, TEX_SOURCE, UPDATE_CHANNEL]
-    : [THEME, TEX_SOURCE, UPDATE_CHANNEL];
+    ? [THEME, SIDEBAR_STYLE, SCROLL_SYNC, TEX_SOURCE, UPDATE_CHANNEL]
+    : [THEME, SCROLL_SYNC, TEX_SOURCE, UPDATE_CHANNEL];
 }

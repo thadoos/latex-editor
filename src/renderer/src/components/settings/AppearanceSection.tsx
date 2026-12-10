@@ -4,7 +4,7 @@ import { SegmentedSetting } from "./SegmentedSetting";
 
 export function AppearanceSection({ settings }: { readonly settings: AppSettings }) {
   return settingDefinitions(window.latexApp.platform)
-    .filter(({ id }) => id === "theme" || id === "sidebar-style")
+    .filter(({ id }) => id === "theme" || id === "sidebar-style" || id === "scroll-sync")
     .map((definition) => (
       <SegmentedSetting key={definition.id} definition={definition} settings={settings} />
     ));

@@ -86,6 +86,7 @@ export interface AppSettings {
   readonly theme: ThemePreference;
   readonly sidebarStyle: SidebarStyle;
   readonly sidebarCollapsed: boolean;
+  readonly scrollSync: boolean;
   readonly updateChannel: UpdateChannel;
   readonly recentProjects: readonly string[];
   readonly projectLayouts: Readonly<Record<string, ProjectLayout>>;
@@ -216,6 +217,7 @@ export interface LatexAppApi {
         | "theme"
         | "sidebarStyle"
         | "sidebarCollapsed"
+        | "scrollSync"
         | "updateChannel"
         | "projectLayouts"
       >

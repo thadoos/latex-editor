@@ -9,6 +9,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme: "system",
   sidebarStyle: "translucent",
   sidebarCollapsed: false,
+  scrollSync: true,
   updateChannel: "stable",
   recentProjects: [],
   projectLayouts: {},
@@ -74,6 +75,7 @@ export function parseAppSettings(json: string): AppSettings {
     theme: pick(record.theme, THEMES, DEFAULT_APP_SETTINGS.theme),
     sidebarStyle: pick(record.sidebarStyle, SIDEBAR_STYLES, DEFAULT_APP_SETTINGS.sidebarStyle),
     sidebarCollapsed: record.sidebarCollapsed === true,
+    scrollSync: record.scrollSync !== false,
     updateChannel: pick(record.updateChannel, CHANNELS, DEFAULT_APP_SETTINGS.updateChannel),
     recentProjects: Array.isArray(record.recentProjects)
       ? record.recentProjects
@@ -87,7 +89,13 @@ export function parseAppSettings(json: string): AppSettings {
 export type RendererSettingsPatch = Partial<
   Pick<
     AppSettings,
-    "texSource" | "theme" | "sidebarStyle" | "sidebarCollapsed" | "updateChannel" | "projectLayouts"
+    | "texSource"
+    | "theme"
+    | "sidebarStyle"
+    | "sidebarCollapsed"
+    | "scrollSync"
+    | "updateChannel"
+    | "projectLayouts"
   >
 >;
 
@@ -111,6 +119,9 @@ export function sanitiseSettingsPatch(patch: unknown): RendererSettingsPatch {
   }
   if ("sidebarCollapsed" in record) {
     result.sidebarCollapsed = merged.sidebarCollapsed;
+  }
+  if ("scrollSync" in record) {
+    result.scrollSync = merged.scrollSync;
   }
   if ("updateChannel" in record) {
     result.updateChannel = merged.updateChannel;

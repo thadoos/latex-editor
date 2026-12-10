@@ -8,6 +8,7 @@ const SETTINGS: AppSettings = {
   theme: "dark",
   sidebarStyle: "opaque",
   sidebarCollapsed: false,
+  scrollSync: true,
   updateChannel: "beta",
   recentProjects: [],
   projectLayouts: {},
@@ -32,6 +33,7 @@ describe("settingDefinitions", () => {
     expect(settingDefinitions("darwin").map((setting) => setting.id)).toEqual([
       "theme",
       "sidebar-style",
+      "scroll-sync",
       "tex-source",
       "update-channel",
     ]);
@@ -40,6 +42,7 @@ describe("settingDefinitions", () => {
   it.each(["win32", "linux"] as const)("leaves out the sidebar style on %s", (platform) => {
     expect(settingDefinitions(platform).map((setting) => setting.id)).toEqual([
       "theme",
+      "scroll-sync",
       "tex-source",
       "update-channel",
     ]);
@@ -50,6 +53,7 @@ describe("settingDefinitions", () => {
     ["sidebar-style", ["opaque", "translucent"]],
     ["tex-source", ["auto", "custom", "managed"]],
     ["update-channel", ["beta", "stable"]],
+    ["scroll-sync", ["off", "on"]],
   ])("offers the choices for %s", (id, values) => {
     expect(
       definition(id)
@@ -73,6 +77,8 @@ describe("settingDefinitions", () => {
     ["tex-source", "auto", { texSource: "auto" }],
     ["tex-source", "managed", { texSource: "managed" }],
     ["update-channel", "stable", { updateChannel: "stable" }],
+    ["scroll-sync", "off", { scrollSync: false }],
+    ["scroll-sync", "on", { scrollSync: true }],
   ])("saves %s set to %s", (id, value, patch) => {
     const actions = apply(id, value);
 
