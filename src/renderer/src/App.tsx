@@ -28,6 +28,11 @@ function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
       workspace.setDialog("new-project");
     },
     "open-project": () => void workspace.openProject(),
+    "switch-project": () => {
+      if (workspace.getSnapshot().project !== null) {
+        workspace.setDialog("switch-project");
+      }
+    },
     compile: () => {
       workspace.compileNow();
     },

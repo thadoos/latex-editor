@@ -1,12 +1,5 @@
+import { displayPath, folderName } from "../project-paths";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
-
-function folderName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
-
-function displayPath(path: string): string {
-  return path.replace(/^\/Users\/[^/]+/, "~").replace(/^\/home\/[^/]+/, "~");
-}
 
 export function Welcome() {
   const workspace = useWorkspace();

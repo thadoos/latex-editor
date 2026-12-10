@@ -1,15 +1,36 @@
 import { EditorView } from "@codemirror/view";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
+
+const LAST_TAB_SHORTCUT = 9;
+
+interface DropTarget {
+  readonly path: string;
+  readonly side: "before" | "after";
+}
 
 function fileName(path: string): string {
   return path.split("/").pop() ?? path;
+}
+
+function shortcutNumber(index: number, count: number): number | null {
+  if (index < LAST_TAB_SHORTCUT - 1) {
+    return index + 1;
+  }
+  return index === count - 1 ? LAST_TAB_SHORTCUT : null;
+}
+
+function dropSide(event: DragEvent<HTMLElement>): DropTarget["side"] {
+  const rect = event.currentTarget.getBoundingClientRect();
+  return event.clientX < rect.left + rect.width / 2 ? "before" : "after";
 }
 
 export function EditorPane() {
   const workspace = useWorkspace();
   const { openPaths, activePath, dirtyPaths } = useWorkspaceSnapshot();
   const hostRef = useRef<HTMLDivElement>(null);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -24,35 +45,78 @@ export function EditorPane() {
     };
   }, [workspace]);
 
+  const endDrag = () => {
+    setDragged(null);
+    setDropTarget(null);
+  };
+
+  const drop = (target: DropTarget) => {
+    if (dragged === null || dragged === target.path) {
+      return;
+    }
+    const index = openPaths.indexOf(target.path);
+    const before = target.side === "before" ? target.path : (openPaths[index + 1] ?? null);
+    workspace.moveTab(dragged, before);
+  };
+
   return (
     <section className="editor-pane">
       <div className="tabs" role="tablist">
-        {openPaths.map((path) => (
-          <div
-            key={path}
-            role="tab"
-            aria-selected={path === activePath}
-            className={`tab ${path === activePath ? "tab--active" : ""}`}
-            title={path}
-          >
-            <button
-              type="button"
-              className="tab__label"
-              onClick={() => void workspace.openFile(path)}
+        {openPaths.map((path, index) => {
+          const number = shortcutNumber(index, openPaths.length);
+          const indicator =
+            dropTarget?.path === path && dragged !== path ? ` tab--drop-${dropTarget.side}` : "";
+          return (
+            <div
+              key={path}
+              role="tab"
+              aria-selected={path === activePath}
+              className={`tab ${path === activePath ? "tab--active" : ""} ${dragged === path ? "tab--dragging" : ""}${indicator}`}
+              title={path}
+              draggable
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", path);
+                setDragged(path);
+              }}
+              onDragOver={(event) => {
+                if (dragged === null) {
+                  return;
+                }
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+                const side = dropSide(event);
+                if (dropTarget?.path !== path || dropTarget.side !== side) {
+                  setDropTarget({ path, side });
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                drop({ path, side: dropSide(event) });
+                endDrag();
+              }}
+              onDragEnd={endDrag}
             >
-              {fileName(path)}
-              {dirtyPaths.has(path) && <span className="tab__dirty" aria-label="unsaved" />}
-            </button>
-            <button
-              type="button"
-              className="tab__close"
-              aria-label={`Close ${fileName(path)}`}
-              onClick={() => void workspace.closeFile(path)}
-            >
-              ×
-            </button>
-          </div>
-        ))}
+              <button
+                type="button"
+                className="tab__label"
+                onClick={() => void workspace.openFile(path)}
+              >
+                {number !== null && <span className="tab__number">{number}</span>}
+                {fileName(path)}
+                {dirtyPaths.has(path) && <span className="tab__dirty" aria-label="unsaved" />}
+              </button>
+              <button
+                type="button"
+                className="tab__close"
+                aria-label={`Close ${fileName(path)}`}
+                onClick={() => void workspace.closeFile(path)}
+              >
+                ×
+              </button>
+            </div>
+          );
+        })}
       </div>
       <div className="editor-host" ref={hostRef} hidden={activePath === null} />
       {activePath === null && <div className="pane-empty">Select a file to edit.</div>}

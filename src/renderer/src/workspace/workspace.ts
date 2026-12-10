@@ -55,7 +55,7 @@ export interface WorkspaceSnapshot {
   readonly dialog: WorkspaceDialog;
 }
 
-export type WorkspaceDialog = "settings" | "new-project" | null;
+export type WorkspaceDialog = "settings" | "new-project" | "switch-project" | null;
 
 export const DEFAULT_LAYOUT: ProjectLayout = {
   sidebarWidth: 232,
@@ -160,7 +160,7 @@ export class Workspace {
   async openProject(root?: string): Promise<void> {
     await this.#saver.flushAll();
     const result = await this.#guard(() => this.api.openProject(root));
-    if (root !== undefined) {
+    if (root !== undefined || result !== null) {
       void this.refreshSettings();
     }
     const project = result?.value ?? null;
@@ -317,6 +317,19 @@ export class Workspace {
     const path = position >= 9 ? openPaths.at(-1) : openPaths[position - 1];
     if (path !== undefined && path !== this.#snapshot.activePath) {
       void this.openFile(path);
+    }
+  }
+
+  moveTab(path: string, before: string | null): void {
+    const current = this.#snapshot.openPaths;
+    const rest = current.filter((open) => open !== path);
+    const index = before === null ? rest.length : rest.indexOf(before);
+    if (index < 0 || rest.length === current.length) {
+      return;
+    }
+    const openPaths = [...rest.slice(0, index), path, ...rest.slice(index)];
+    if (openPaths.some((open, position) => open !== current[position])) {
+      this.#update({ openPaths });
     }
   }
 

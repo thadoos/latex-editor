@@ -64,18 +64,33 @@ export function BottomPanel() {
           Log
         </button>
         <div className="toolbar__spacer" />
-        {open && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Hide panel"
-            onClick={() => {
-              setOpen(false);
-            }}
+        <button
+          type="button"
+          className="icon-button bottom-panel__toggle"
+          aria-label={open ? "Collapse panel" : "Expand panel"}
+          aria-expanded={open}
+          title={open ? "Collapse panel" : "Expand panel"}
+          onClick={() => {
+            setOpen(!open);
+          }}
+        >
+          <svg
+            className={`chevron ${open ? "" : "chevron--up"}`}
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            aria-hidden="true"
           >
-            ×
-          </button>
-        )}
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="m6 9 6 6 6-6"
+            />
+          </svg>
+        </button>
       </div>
       {open && tab === "problems" && (
         <ul className="problems">

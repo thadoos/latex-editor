@@ -142,8 +142,7 @@ input {
   height: 100%;
 }
 
-.app[data-platform="darwin"][data-sidebar="translucent"] .sidebar,
-.app[data-platform="darwin"][data-sidebar="translucent"] .shell > .splitter {
+.app[data-platform="darwin"][data-sidebar="translucent"] .sidebar {
   background: var(--sidebar-tint);
 }
 
@@ -478,9 +477,8 @@ input {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 12px 0 10px;
   border: none;
   border-radius: var(--radius);
   background: transparent;
@@ -501,10 +499,147 @@ input {
 }
 
 .sidebar__project {
-  display: grid;
-  gap: 3px;
+  position: relative;
   flex: none;
-  padding: 2px 16px 14px;
+  padding: 0 10px 12px;
+}
+
+.sidebar__project-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+}
+
+.sidebar__project-button svg {
+  flex: none;
+  color: var(--muted);
+  transition: transform 150ms;
+}
+
+.sidebar__project-button:hover,
+.sidebar__project-button[aria-expanded="true"] {
+  background: var(--sidebar-hover);
+}
+
+.sidebar__project-button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.switcher {
+  position: absolute;
+  top: 34px;
+  left: 8px;
+  z-index: 30;
+  right: 8px;
+  max-height: min(420px, calc(100vh - 120px));
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 10px;
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    var(--shadow-popover);
+  animation: switcher-in 140ms ease-out;
+  transform-origin: top left;
+}
+
+@keyframes switcher-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.switcher__filter {
+  width: 100%;
+  height: 30px;
+  margin-bottom: 4px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--hover);
+  color: var(--text);
+  font: inherit;
+}
+
+.switcher__filter:focus-visible {
+  outline: none;
+}
+
+.switcher__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.switcher__list--actions {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
+}
+
+.switcher__item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.switcher__item--active {
+  background: var(--selected);
+}
+
+.switcher__item--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+}
+
+.switcher__item--stacked .switcher__detail {
+  text-align: left;
+}
+
+.switcher__label {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher__detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher__empty {
+  margin: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .sidebar__project-name {
@@ -671,6 +806,7 @@ input {
 }
 
 .tab {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -702,6 +838,49 @@ input {
   align-items: center;
   gap: 6px;
   padding: 0 2px 0 10px;
+}
+
+.tab__number {
+  min-width: 8px;
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab--dragging {
+  opacity: 0.45;
+}
+
+.tab--drop-before::before,
+.tab--drop-after::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.tab--drop-before::before {
+  left: -2px;
+}
+
+.tab--drop-after::after {
+  right: -2px;
+}
+
+.bottom-panel__toggle {
+  margin-left: auto;
+}
+
+.chevron {
+  display: block;
+  transition: transform 150ms;
+}
+
+.chevron--up {
+  transform: rotate(180deg);
 }
 
 .tab__dirty {

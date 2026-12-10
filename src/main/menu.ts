@@ -57,6 +57,7 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
       submenu: [
         command("New Project…", "new-project", "CmdOrCtrl+N"),
         command("Open Folder…", "open-project", "CmdOrCtrl+O"),
+        command("Switch Project…", "switch-project", "CmdOrCtrl+Shift+O"),
         {
           label: "Open Recent",
           enabled: recentProjects.length > 0,

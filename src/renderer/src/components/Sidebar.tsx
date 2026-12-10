@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { FileTree } from "./FileTree";
+import { ProjectSwitcher } from "./ProjectSwitcher";
 
 type SidebarView = "files" | "outline" | "bibliography";
 
@@ -104,7 +105,7 @@ function Bibliography() {
 
 export function Sidebar() {
   const workspace = useWorkspace();
-  const { project } = useWorkspaceSnapshot();
+  const { project, dialog } = useWorkspaceSnapshot();
   const [view, setView] = useState<SidebarView>("files");
 
   if (project === null) {
@@ -115,9 +116,29 @@ export function Sidebar() {
     <aside className="sidebar">
       <div className="sidebar__titlebar" />
       <div className="sidebar__project">
-        <span className="sidebar__project-name" title={project.root}>
-          {project.name}
-        </span>
+        <button
+          type="button"
+          className="sidebar__project-button"
+          title={`${project.root}\nSwitch project (⇧⌘O)`}
+          aria-haspopup="dialog"
+          aria-expanded={dialog === "switch-project"}
+          onClick={() => {
+            workspace.setDialog(dialog === "switch-project" ? null : "switch-project");
+          }}
+        >
+          <span className="sidebar__project-name">{project.name}</span>
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="m7 10 5 5 5-5"
+            />
+          </svg>
+        </button>
+        {dialog === "switch-project" && <ProjectSwitcher />}
       </div>
       <div className="sidebar__tabs" role="tablist">
         {VIEWS.map((item) => (

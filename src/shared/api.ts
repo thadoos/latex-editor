@@ -94,6 +94,7 @@ export interface TexStatus {
 export type MenuCommand =
   | "new-project"
   | "open-project"
+  | "switch-project"
   | "compile"
   | "save-pdf"
   | "clean-build"
