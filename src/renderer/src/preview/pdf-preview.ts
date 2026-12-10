@@ -34,6 +34,14 @@ interface PageViewLike {
   };
 }
 
+interface ZoomAnchor {
+  readonly page: HTMLElement;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly fractionX: number;
+  readonly fractionY: number;
+}
+
 interface LoadedDocument {
   readonly task: PDFDocumentLoadingTask;
   readonly proxy: PDFDocumentProxy;
@@ -43,6 +51,11 @@ const FIT_WIDTH = "page-width";
 const SWAP_TIMEOUT_MS = 1500;
 const RELATIVE_SCALE_VALUES = new Set([FIT_WIDTH, "page-fit", "auto"]);
 const HIGHLIGHT_MS = 1600;
+const PINCH_SCALE_RANGE = [0.25, 8] as const;
+const PINCH_SENSITIVITY = 0.01;
+const PINCH_IDLE_MS = 250;
+const PINCH_DRAWING_DELAY_MS = 400;
+const LINE_HEIGHT_PX = 16;
 
 export type InverseSearchHandler = (page: number, x: number, y: number) => void;
 
@@ -81,6 +94,8 @@ export class PdfPreview {
   readonly #resizeObserver: ResizeObserver;
   #frontIndex: 0 | 1 = 0;
   #loadToken = 0;
+  #pinchScale: number | null = null;
+  #pinchLastEvent = 0;
 
   constructor(
     host: HTMLElement,
@@ -95,6 +110,16 @@ export class PdfPreview {
           this.#inverseSearch(layer, event);
         }
       });
+      layer.container.addEventListener(
+        "wheel",
+        (event) => {
+          if (event.ctrlKey && layer === this.#front) {
+            event.preventDefault();
+            this.#pinch(layer, event);
+          }
+        },
+        { passive: false },
+      );
       layer.container.addEventListener("dblclick", (event) => {
         if (layer === this.#front) {
           this.#inverseSearch(layer, event);
@@ -248,6 +273,56 @@ export class PdfPreview {
     if (old !== null) {
       void old.task.destroy();
     }
+  }
+
+  #pinch(layer: Layer, event: WheelEvent): void {
+    if (layer.loaded === null) {
+      return;
+    }
+    const now = performance.now();
+    if (this.#pinchScale === null || now - this.#pinchLastEvent > PINCH_IDLE_MS) {
+      this.#pinchScale = layer.viewer.currentScale;
+    }
+    this.#pinchLastEvent = now;
+    const deltaY =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * LINE_HEIGHT_PX : event.deltaY;
+    const [min, max] = PINCH_SCALE_RANGE;
+    this.#pinchScale = Math.min(
+      Math.max(this.#pinchScale * Math.exp(-deltaY * PINCH_SENSITIVITY), min),
+      max,
+    );
+    const scaleFactor = this.#pinchScale / layer.viewer.currentScale;
+    if (Math.abs(scaleFactor - 1) < 0.005) {
+      return;
+    }
+    const anchor = this.#anchorAt(layer, event.clientX, event.clientY);
+    layer.viewer.updateScale({ scaleFactor, drawingDelay: PINCH_DRAWING_DELAY_MS });
+    this.#restoreAnchor(layer, anchor);
+  }
+
+  #anchorAt(layer: Layer, clientX: number, clientY: number): ZoomAnchor | null {
+    const target = document.elementFromPoint(clientX, clientY);
+    const page = target?.closest<HTMLElement>(".page") ?? null;
+    if (page === null || !layer.container.contains(page)) {
+      return null;
+    }
+    const rect = page.getBoundingClientRect();
+    return {
+      page,
+      clientX,
+      clientY,
+      fractionX: (clientX - rect.left) / rect.width,
+      fractionY: (clientY - rect.top) / rect.height,
+    };
+  }
+
+  #restoreAnchor(layer: Layer, anchor: ZoomAnchor | null): void {
+    if (!anchor?.page.isConnected) {
+      return;
+    }
+    const rect = anchor.page.getBoundingClientRect();
+    layer.container.scrollLeft += rect.left + anchor.fractionX * rect.width - anchor.clientX;
+    layer.container.scrollTop += rect.top + anchor.fractionY * rect.height - anchor.clientY;
   }
 
   #showFront(): void {
