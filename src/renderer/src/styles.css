@@ -142,7 +142,8 @@ input {
   height: 100%;
 }
 
-.app[data-platform="darwin"][data-sidebar="translucent"] .sidenav:not(.sidenav--floating) {
+.app[data-platform="darwin"][data-interface="cards"][data-sidebar="translucent"]
+  .sidenav:not(.sidenav--floating) {
   background: var(--sidebar-tint);
 }
 
@@ -2448,4 +2449,56 @@ input {
   .shell:not(.shell--collapsed) .toolbar__actions {
     grid-area: 2 / 1;
   }
+}
+
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) {
+  background: var(--canvas);
+}
+
+.app[data-interface="flat"] .shell > .splitter::after {
+  background: transparent;
+}
+
+.app[data-interface="flat"] .shell > .splitter:hover::after,
+.app[data-interface="flat"] .shell > .splitter:focus-visible::after {
+  background: var(--accent);
+}
+
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .sidenav__tabs {
+  background: transparent;
+}
+
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .sidenav__tabs .segment--active {
+  background: var(--hover);
+  box-shadow: none;
+}
+
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .tree__row--active,
+.app[data-interface="flat"]
+  .sidenav:not(.sidenav--floating)
+  .tree__row--active:hover:not(:disabled) {
+  background: var(--hover);
+  box-shadow: none;
+}
+
+.app[data-interface="flat"] .editor-pane,
+.app[data-interface="flat"] .preview-pane {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.app[data-interface="flat"] .tabs,
+.app[data-interface="flat"] .preview-toolbar {
+  border-bottom: none;
+}
+
+.app[data-interface="flat"] .preview-host,
+.app[data-interface="flat"] .preview-pane .pane-empty {
+  background: var(--canvas);
+}
+
+.app[data-interface="flat"] .bottom-panel {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  box-shadow: none;
 }

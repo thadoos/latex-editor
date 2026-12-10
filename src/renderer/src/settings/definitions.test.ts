@@ -7,6 +7,7 @@ const SETTINGS: AppSettings = {
   customTexPath: null,
   theme: "dark",
   sidebarStyle: "opaque",
+  interfaceStyle: "flat",
   sidebarCollapsed: false,
   scrollSync: true,
   vimMode: false,
@@ -34,6 +35,7 @@ describe("settingDefinitions", () => {
   it("lists every setting on macOS", () => {
     expect(settingDefinitions("darwin").map((setting) => setting.id)).toEqual([
       "theme",
+      "interface-style",
       "sidebar-style",
       "scroll-sync",
       "vim-mode",
@@ -45,6 +47,7 @@ describe("settingDefinitions", () => {
   it.each(["win32", "linux"] as const)("leaves out the sidebar style on %s", (platform) => {
     expect(settingDefinitions(platform).map((setting) => setting.id)).toEqual([
       "theme",
+      "interface-style",
       "scroll-sync",
       "vim-mode",
       "tex-source",
@@ -54,6 +57,7 @@ describe("settingDefinitions", () => {
 
   it.each([
     ["theme", ["dark", "light", "system"]],
+    ["interface-style", ["cards", "flat"]],
     ["sidebar-style", ["opaque", "translucent"]],
     ["tex-source", ["auto", "custom", "managed"]],
     ["update-channel", ["beta", "stable"]],
@@ -69,6 +73,7 @@ describe("settingDefinitions", () => {
 
   it.each([
     ["theme", "dark"],
+    ["interface-style", "flat"],
     ["sidebar-style", "opaque"],
     ["tex-source", "managed"],
     ["update-channel", "beta"],
@@ -79,6 +84,8 @@ describe("settingDefinitions", () => {
 
   it.each([
     ["theme", "light", { theme: "light" }],
+    ["interface-style", "cards", { interfaceStyle: "cards" }],
+    ["interface-style", "flat", { interfaceStyle: "flat" }],
     ["sidebar-style", "translucent", { sidebarStyle: "translucent" }],
     ["tex-source", "auto", { texSource: "auto" }],
     ["tex-source", "managed", { texSource: "managed" }],

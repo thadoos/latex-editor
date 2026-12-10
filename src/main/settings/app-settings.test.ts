@@ -28,6 +28,15 @@ describe("parseAppSettings", () => {
     expect(sanitiseSettingsPatch({ vimMode: true })).toEqual({ vimMode: true });
   });
 
+  it("uses the cards interface style unless flat is chosen", () => {
+    expect(parseAppSettings("{}").interfaceStyle).toBe("cards");
+    expect(parseAppSettings('{"interfaceStyle":"flat"}').interfaceStyle).toBe("flat");
+    expect(sanitiseSettingsPatch({ interfaceStyle: "flat" })).toEqual({ interfaceStyle: "flat" });
+    expect(sanitiseSettingsPatch({ interfaceStyle: "boxes" })).toEqual({
+      interfaceStyle: "cards",
+    });
+  });
+
   it("keeps valid values and replaces invalid ones with defaults", () => {
     const parsed = parseAppSettings(
       JSON.stringify({
@@ -35,6 +44,7 @@ describe("parseAppSettings", () => {
         customTexPath: "/opt/tex/bin",
         theme: "neon",
         sidebarStyle: "glass",
+        interfaceStyle: "boxes",
         sidebarCollapsed: "yes",
         updateChannel: "beta",
         recentProjects: ["/a", 3, "/b"],
@@ -54,6 +64,7 @@ describe("parseAppSettings", () => {
       customTexPath: "/opt/tex/bin",
       theme: "system",
       sidebarStyle: "translucent",
+      interfaceStyle: "cards",
       sidebarCollapsed: false,
       scrollSync: true,
       vimMode: false,

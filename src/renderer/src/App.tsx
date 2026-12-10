@@ -251,6 +251,7 @@ export function App() {
       className="app"
       data-platform={window.latexApp.platform}
       data-sidebar={settings?.sidebarStyle ?? "translucent"}
+      data-interface={settings?.interfaceStyle ?? "cards"}
     >
       {project === null ? (
         <>

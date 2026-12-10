@@ -70,6 +70,7 @@ export type TexSource = "auto" | "managed" | "custom";
 export type ThemePreference = "system" | "dark" | "light";
 export type UpdateChannel = "stable" | "beta";
 export type SidebarStyle = "translucent" | "opaque";
+export type InterfaceStyle = "cards" | "flat";
 export type ViewMode = "source" | "split" | "preview";
 
 export interface ProjectLayout {
@@ -85,6 +86,7 @@ export interface AppSettings {
   readonly customTexPath: string | null;
   readonly theme: ThemePreference;
   readonly sidebarStyle: SidebarStyle;
+  readonly interfaceStyle: InterfaceStyle;
   readonly sidebarCollapsed: boolean;
   readonly scrollSync: boolean;
   readonly vimMode: boolean;
@@ -221,6 +223,7 @@ export interface LatexAppApi {
         | "texSource"
         | "theme"
         | "sidebarStyle"
+        | "interfaceStyle"
         | "sidebarCollapsed"
         | "scrollSync"
         | "vimMode"

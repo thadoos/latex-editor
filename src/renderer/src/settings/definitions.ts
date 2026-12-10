@@ -1,7 +1,13 @@
 import type { AppSettings, LatexAppApi } from "../../../shared/api";
 
 export type SettingId =
-  "theme" | "sidebar-style" | "scroll-sync" | "vim-mode" | "tex-source" | "update-channel";
+  | "theme"
+  | "interface-style"
+  | "sidebar-style"
+  | "scroll-sync"
+  | "vim-mode"
+  | "tex-source"
+  | "update-channel";
 
 export interface SettingActions {
   readonly updateSettings: (patch: Parameters<LatexAppApi["updateSettings"]>[0]) => void;
@@ -59,10 +65,24 @@ const THEME = defineSetting<AppSettings["theme"]>({
   },
 });
 
+const INTERFACE_STYLE = defineSetting<AppSettings["interfaceStyle"]>({
+  id: "interface-style",
+  label: "Interface Style",
+  hint: "Separate panels as cards, or lay everything on one flat page.",
+  options: [
+    { value: "cards", label: "Cards" },
+    { value: "flat", label: "Flat" },
+  ],
+  value: (settings) => settings.interfaceStyle,
+  apply: (interfaceStyle, actions) => {
+    actions.updateSettings({ interfaceStyle });
+  },
+});
+
 const SIDEBAR_STYLE = defineSetting<AppSettings["sidebarStyle"]>({
   id: "sidebar-style",
   label: "Sidebar Style",
-  hint: "Let the desktop show through the sidebar, or keep it solid.",
+  hint: "Cards style only. Show the desktop through the sidebar, or keep it solid.",
   options: [
     { value: "translucent", label: "Translucent" },
     { value: "opaque", label: "Opaque" },
@@ -140,6 +160,6 @@ const VIM_MODE = defineSetting<"on" | "off">({
 
 export function settingDefinitions(platform: string): readonly SettingDefinition[] {
   return platform === "darwin"
-    ? [THEME, SIDEBAR_STYLE, SCROLL_SYNC, VIM_MODE, TEX_SOURCE, UPDATE_CHANNEL]
-    : [THEME, SCROLL_SYNC, VIM_MODE, TEX_SOURCE, UPDATE_CHANNEL];
+    ? [THEME, INTERFACE_STYLE, SIDEBAR_STYLE, SCROLL_SYNC, VIM_MODE, TEX_SOURCE, UPDATE_CHANNEL]
+    : [THEME, INTERFACE_STYLE, SCROLL_SYNC, VIM_MODE, TEX_SOURCE, UPDATE_CHANNEL];
 }

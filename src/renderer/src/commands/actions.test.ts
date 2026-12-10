@@ -12,6 +12,7 @@ const SETTINGS: AppSettings = {
   customTexPath: null,
   theme: "system",
   sidebarStyle: "translucent",
+  interfaceStyle: "cards",
   sidebarCollapsed: false,
   scrollSync: true,
   vimMode: false,
