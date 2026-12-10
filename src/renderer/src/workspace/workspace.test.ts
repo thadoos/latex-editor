@@ -127,6 +127,24 @@ describe("Workspace tab switching", () => {
 
     expect(editor.view.state.selection.main).toMatchObject({ from: 1, to: 3 });
   });
+
+  it.each([
+    ["forward", { anchor: 0, head: 3 }, 2],
+    ["backward", { anchor: 3, head: 1 }, 1],
+  ])("drops a %s selection to the vim cursor in vim mode", async (_, selection, cursor) => {
+    const editor = await openWorkspace();
+    await editor.workspace.updateSettings({ vimMode: true });
+    editor.view.dispatch({ selection });
+
+    await editor.workspace.openFile("other.tex", "permanent");
+    await editor.workspace.openFile(PATH, "permanent");
+
+    const shown = editor.view.state;
+    await editor.workspace.openFile(PATH, "permanent");
+
+    expect(shown.selection.main).toMatchObject({ anchor: cursor, head: cursor });
+    expect(editor.view.state).toBe(shown);
+  });
 });
 
 describe("Workspace external changes", () => {

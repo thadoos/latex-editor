@@ -19,7 +19,7 @@ import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
 import { createLatexState, externalReload, type EditorHooks } from "../editor/latex-extensions";
-import { defineVimCommands, vimCompartment, vimExtension } from "../editor/vim";
+import { defineVimCommands, vimCompartment, vimCursorSelection, vimExtension } from "../editor/vim";
 import {
   closeTab,
   openTab,
@@ -850,11 +850,16 @@ export class Workspace {
       return;
     }
     const path = this.#snapshot.activePath;
-    const state = path === null ? undefined : this.#states.get(path);
-    if (state !== undefined && view.state !== state) {
-      this.#emitEditorSync("quiet");
-      view.setState(state);
+    const stored = path === null ? undefined : this.#states.get(path);
+    if (path === null || stored === undefined || view.state === stored) {
+      return;
     }
+    const state = this.#vimMode()
+      ? stored.update({ selection: vimCursorSelection(stored.selection) }).state
+      : stored;
+    this.#states.set(path, state);
+    this.#emitEditorSync("quiet");
+    view.setState(state);
   }
 
   async #guard<T>(action: () => Promise<T>): Promise<{ readonly value: T } | null> {

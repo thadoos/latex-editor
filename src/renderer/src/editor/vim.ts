@@ -1,7 +1,7 @@
 import { clearSnippet, closeCompletion } from "@codemirror/autocomplete";
-import { Compartment, Prec, type Extension } from "@codemirror/state";
+import { Compartment, EditorSelection, Prec, type Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
-import { CodeMirror, Vim, vim } from "@replit/codemirror-vim";
+import { CodeMirror, getCM, Vim, vim } from "@replit/codemirror-vim";
 import { EDITOR_FONT_FAMILY } from "./font";
 
 export const vimCompartment = new Compartment();
@@ -88,6 +88,28 @@ const deleteWordsInVimPrompt = ViewPlugin.define((view) => {
   };
 });
 
+export function detachVimBookmarks(adapter: CodeMirror): void {
+  for (const bookmark of Object.values(adapter.marks)) {
+    bookmark.offset = null;
+  }
+}
+
+const detachBookmarksOnDestroy = ViewPlugin.define((view) => {
+  const adapter = getCM(view);
+  return {
+    destroy() {
+      if (adapter !== null) {
+        detachVimBookmarks(adapter);
+      }
+    },
+  };
+});
+
+export function vimCursorSelection(selection: EditorSelection): EditorSelection {
+  const { anchor, head } = selection.main;
+  return EditorSelection.single(head > anchor ? head - 1 : head);
+}
+
 const vimTheme = EditorView.theme({
   ".cm-vim-panel": { fontFamily: EDITOR_FONT_FAMILY, padding: "2px 8px" },
   ".cm-vim-panel span": { fontFamily: "inherit !important" },
@@ -107,6 +129,7 @@ export function vimExtension(enabled: boolean): Extension {
     ? [
         Prec.highest(dismissPopupsOnLeavingInsert),
         Prec.highest(vim({ status: true })),
+        Prec.highest(detachBookmarksOnDestroy),
         deleteWordsInVimPrompt,
         vimTheme,
       ]

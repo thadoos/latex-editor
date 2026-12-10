@@ -1,5 +1,8 @@
+import { EditorState, type TransactionSpec } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
+import { CodeMirror, Vim } from "@replit/codemirror-vim";
 import { describe, expect, it, vi } from "vitest";
-import { deleteWordInPrompt, leavesInsertMode } from "./vim";
+import { deleteWordInPrompt, detachVimBookmarks, leavesInsertMode } from "./vim";
 
 const press = (
   key: string,
@@ -105,5 +108,69 @@ describe("deleteWordInPrompt", () => {
 
     expect(input.value).toBe("one");
     expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+function vimSession(text: string) {
+  const view = {
+    state: EditorState.create({ doc: text }),
+    contentDOM: {},
+    dispatch(spec: TransactionSpec) {
+      view.state = view.state.update(spec).state;
+    },
+  };
+  let adapter = new CodeMirror(view as unknown as EditorView);
+  Vim.enterVimMode(adapter);
+  return {
+    view,
+    keys: (...keys: readonly string[]) => {
+      for (const key of keys) {
+        Vim.handleKey(adapter, key, "user");
+      }
+    },
+    swapTo: (next: string) => {
+      Vim.leaveVimMode(adapter);
+      detachVimBookmarks(adapter);
+      view.state = EditorState.create({ doc: next });
+      adapter = new CodeMirror(view as unknown as EditorView);
+      Vim.enterVimMode(adapter);
+    },
+  };
+}
+
+const longText = Array.from({ length: 20 }, (_, line) => `line ${String(line)}`).join("\n");
+
+describe("detachVimBookmarks", () => {
+  it("keeps jumps recorded for a replaced document out of the next one", () => {
+    const session = vimSession(longText);
+    session.keys("G", "g", "g", "G");
+
+    session.swapTo("short\nfile");
+
+    expect(() => {
+      session.keys("G", "g", "g");
+    }).not.toThrow();
+    expect(session.view.state.doc.toString()).toBe("short\nfile");
+    expect(session.view.state.selection.main.head).toBe(0);
+  });
+
+  it("lets jumps recorded in the new document work", () => {
+    const session = vimSession(longText);
+    session.keys("G", "g", "g");
+    session.swapTo("a\nb\nc");
+
+    session.keys("G", "g", "g", "<C-o>");
+
+    expect(session.view.state.selection.main.head).toBe(4);
+  });
+
+  it("keeps registers across documents", () => {
+    const session = vimSession("kept");
+    session.keys("x");
+    session.swapTo("y");
+
+    session.keys("p");
+
+    expect(session.view.state.doc.toString()).toBe("yk");
   });
 });
