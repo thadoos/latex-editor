@@ -27,7 +27,7 @@ export interface CompileOutcome {
 
 export interface CompilerSources {
   readonly root: string;
-  readonly tex: () => TexInstall | null;
+  readonly tex: () => Promise<TexInstall | null>;
   readonly settings: () => ProjectSettings;
   readonly activeFile: () => string | null;
   readonly texFiles: () => readonly string[];
@@ -141,7 +141,7 @@ export class Compiler {
       problems: [{ severity: "error", file: null, line: null, message }],
     });
 
-    const tex = this.sources.tex();
+    const tex = await this.sources.tex();
     if (tex === null) {
       return failed(
         "No TeX installation is available. Install TinyTeX or choose a TeX folder.",

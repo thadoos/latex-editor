@@ -63,7 +63,7 @@ async function compilerFor(
   const tree = await readProjectTree(root);
   const compiler = new Compiler({
     root,
-    tex: () => tex,
+    tex: () => Promise.resolve(tex),
     settings: () => DEFAULT_SETTINGS,
     activeFile: () => null,
     texFiles: () => listFiles(tree).filter((file) => file.endsWith(".tex")),
@@ -157,7 +157,7 @@ describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
   it("installs a missing package on the managed TeX and reports a failed install", async () => {
     const installed: string[] = [];
     const { compiler } = await compilerFor(missingPackageDocument, {
-      tex: () => (tex === null ? null : { ...tex, managed: true }),
+      tex: () => Promise.resolve(tex === null ? null : { ...tex, managed: true }),
       packages: {
         find: () => Promise.resolve("zzzpkg"),
         install: (_tex, name) => {

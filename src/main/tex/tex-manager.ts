@@ -85,6 +85,11 @@ export class TexManager {
     return this.#install;
   }
 
+  async current(): Promise<TexInstall | null> {
+    await this.#resolving;
+    return this.#install;
+  }
+
   get status(): TexStatus {
     return this.#status;
   }

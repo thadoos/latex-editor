@@ -86,7 +86,7 @@ describe.skipIf(tex === null)("SyncTeX round trip", () => {
     const tree = await readProjectTree(root);
     const compiler = new Compiler({
       root,
-      tex: () => tex,
+      tex: () => Promise.resolve(tex),
       settings: () => DEFAULT_SETTINGS,
       activeFile: () => null,
       texFiles: () => listFiles(tree).filter((file) => file.endsWith(".tex")),

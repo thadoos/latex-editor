@@ -88,7 +88,7 @@ export function registerIpc({
 
   const openSession = async (root: string): Promise<ProjectInfo> => {
     session?.close();
-    session = await ProjectSession.open(root, () => texManager.install, {
+    session = await ProjectSession.open(root, () => texManager.current(), {
       compileState: (state) => {
         broadcast(IpcChannel.compileState, state);
       },

@@ -67,7 +67,7 @@ export class ProjectSession {
 
   private constructor(
     readonly root: string,
-    private readonly tex: () => TexInstall | null,
+    private readonly tex: () => Promise<TexInstall | null>,
     private readonly events: SessionEvents,
   ) {
     this.#compiler = new Compiler({
@@ -85,7 +85,7 @@ export class ProjectSession {
 
   static async open(
     root: string,
-    tex: () => TexInstall | null,
+    tex: () => Promise<TexInstall | null>,
     events: SessionEvents,
   ): Promise<ProjectSession> {
     const session = new ProjectSession(root, tex, events);
@@ -130,15 +130,17 @@ export class ProjectSession {
   }
 
   async readIndex(): Promise<ProjectIndexData> {
-    const tex = this.tex();
-    this.#installedPackages ??= tex === null ? Promise.resolve([]) : listInstalledPackages(tex);
+    const tex = await this.tex();
+    if (tex !== null) {
+      this.#installedPackages ??= listInstalledPackages(tex);
+    }
     const [index, installedPackages] = await Promise.all([
       buildProjectIndex({
         files: listFiles(this.#tree),
         rootFile: this.#compileState.rootFile,
         readText: (path) => this.#readTextOrNull(path),
       }),
-      this.#installedPackages,
+      this.#installedPackages ?? [],
     ]);
     return { ...index, installedPackages };
   }
@@ -148,7 +150,7 @@ export class ProjectSession {
   }
 
   async syncToPdf(path: string, line: number, column: number): Promise<SyncTexBox[]> {
-    const tex = this.tex();
+    const tex = await this.tex();
     if (tex === null || this.#synctexPdf === null) {
       return [];
     }
@@ -157,7 +159,7 @@ export class ProjectSession {
   }
 
   async syncToSource(page: number, x: number, y: number): Promise<SourceLocation | null> {
-    const tex = this.tex();
+    const tex = await this.tex();
     if (tex === null || this.#synctexPdf === null) {
       return null;
     }
