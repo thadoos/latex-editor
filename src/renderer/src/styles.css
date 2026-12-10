@@ -905,9 +905,35 @@ input {
   color: var(--text);
 }
 
+.editor-body {
+  display: grid;
+  min-height: 0;
+}
+
+.editor-body > * {
+  grid-area: 1 / 1;
+}
+
 .editor-host {
   min-height: 0;
   overflow: hidden;
+}
+
+.editor-host[hidden],
+.pdf-file[hidden] {
+  display: none;
+}
+
+.pdf-file {
+  position: relative;
+  display: grid;
+  grid-template-rows: 34px 1fr;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pdf-file__error {
+  color: var(--danger);
 }
 
 .editor-host .cm-editor {

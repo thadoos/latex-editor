@@ -33,9 +33,20 @@ const EDITABLE_EXTENSIONS = new Set([
   "json",
 ]);
 
+function extensionOf(path: string): string {
+  return path.split(".").pop()?.toLowerCase() ?? "";
+}
+
 export function isEditable(path: string): boolean {
-  const extension = path.split(".").pop()?.toLowerCase() ?? "";
-  return EDITABLE_EXTENSIONS.has(extension);
+  return EDITABLE_EXTENSIONS.has(extensionOf(path));
+}
+
+export function isPdf(path: string): boolean {
+  return extensionOf(path) === "pdf";
+}
+
+export function isOpenable(path: string): boolean {
+  return isEditable(path) || isPdf(path);
 }
 
 export interface WorkspaceSnapshot {
@@ -100,6 +111,7 @@ export class Workspace {
   #layoutTimer: ReturnType<typeof setTimeout> | null = null;
   #indexTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #syncListeners = new Set<(boxes: readonly SyncTexBox[]) => void>();
+  readonly #pdfFileListeners = new Set<(path: string) => void>();
   readonly #listeners = new Set<() => void>();
   readonly #states = new Map<string, EditorState>();
   readonly #savedText = new Map<string, string>();
@@ -121,6 +133,12 @@ export class Workspace {
       this.#scheduleIndexRefresh();
     });
     api.onFileChanged((path) => {
+      if (isPdf(path)) {
+        this.#pdfFileListeners.forEach((listener) => {
+          listener(path);
+        });
+        return;
+      }
       void this.#handleExternalChange(path);
     });
     api.onTexStatus((tex) => {
@@ -286,10 +304,10 @@ export class Workspace {
   }
 
   async openFile(path: string): Promise<void> {
-    if (!isEditable(path)) {
+    if (!isOpenable(path)) {
       return;
     }
-    if (!this.#states.has(path)) {
+    if (isEditable(path) && !this.#states.has(path)) {
       const result = await this.#guard(() => this.api.readFile(path));
       if (result === null) {
         return;
@@ -363,6 +381,13 @@ export class Workspace {
     view.focus();
   }
 
+  onPdfFileChanged(listener: (path: string) => void): () => void {
+    this.#pdfFileListeners.add(listener);
+    return () => {
+      this.#pdfFileListeners.delete(listener);
+    };
+  }
+
   onSyncToPdf(listener: (boxes: readonly SyncTexBox[]) => void): () => void {
     this.#syncListeners.add(listener);
     return () => {
@@ -373,7 +398,7 @@ export class Workspace {
   async syncToPdf(): Promise<void> {
     const view = this.#view;
     const path = this.#snapshot.activePath;
-    if (view === null || path === null) {
+    if (view === null || path === null || isPdf(path)) {
       return;
     }
     const head = view.state.selection.main.head;
@@ -395,7 +420,8 @@ export class Workspace {
 
   insertText(text: string): void {
     const view = this.#view;
-    if (view === null || this.#snapshot.activePath === null) {
+    const path = this.#snapshot.activePath;
+    if (view === null || path === null || isPdf(path)) {
       return;
     }
     const { from, to } = view.state.selection.main;

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FileNode } from "../../../shared/api";
-import { isEditable } from "../workspace/workspace";
+import { isOpenable } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 
 interface TreeLevelProps {
@@ -19,7 +19,7 @@ function TreeLevel({ nodes, depth, collapsed, onToggle }: TreeLevelProps) {
       {nodes.map((node) => {
         const isCollapsed = collapsed.has(node.path);
         const isDirectory = node.kind === "directory";
-        const editable = !isDirectory && isEditable(node.path);
+        const openable = !isDirectory && isOpenable(node.path);
         return (
           <li
             key={node.path}
@@ -31,10 +31,10 @@ function TreeLevel({ nodes, depth, collapsed, onToggle }: TreeLevelProps) {
               className={[
                 "tree__row",
                 node.path === activePath ? "tree__row--active" : "",
-                !isDirectory && !editable ? "tree__row--disabled" : "",
+                !isDirectory && !openable ? "tree__row--disabled" : "",
               ].join(" ")}
               style={{ paddingLeft: `${String(8 + depth * 14)}px` }}
-              disabled={!isDirectory && !editable}
+              disabled={!isDirectory && !openable}
               onClick={() => {
                 if (isDirectory) {
                   onToggle(node.path);

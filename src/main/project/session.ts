@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type {
   CompileState,
@@ -39,7 +39,7 @@ interface KnownFile {
   readonly hash: string;
 }
 
-function hashOf(text: string): string {
+function hashOf(text: string | Uint8Array): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
@@ -48,6 +48,7 @@ export class ProjectSession {
   #settings: ProjectSettings = DEFAULT_SETTINGS;
   #activeFile: string | null = null;
   #knownFiles = new Map<string, KnownFile>();
+  #knownPdfs = new Map<string, string>();
   #watcher: ProjectWatcher | null = null;
   #lastGoodPdf: Uint8Array | null = null;
   #synctexPdf: string | null = null;
@@ -111,6 +112,16 @@ export class ProjectSession {
     const { text, format } = await readTextFile(absolute);
     this.#knownFiles.set(relativePath, { format, hash: hashOf(text) });
     return text;
+  }
+
+  async readPdfFile(relativePath: string): Promise<Uint8Array> {
+    if (!relativePath.toLowerCase().endsWith(".pdf")) {
+      throw new Error(`${relativePath} is not a PDF.`);
+    }
+    const absolute = await resolveRealProjectPath(this.root, relativePath);
+    const bytes = new Uint8Array(await readFile(absolute));
+    this.#knownPdfs.set(relativePath, hashOf(bytes));
+    return bytes;
   }
 
   async writeFile(relativePath: string, text: string): Promise<void> {
@@ -247,6 +258,7 @@ export class ProjectSession {
       this.events.treeChanged(tree);
     }
     for (const relativePath of paths) {
+      await this.#checkPdfChange(relativePath);
       const known = this.#knownFiles.get(relativePath);
       if (known === undefined) {
         continue;
@@ -259,6 +271,23 @@ export class ProjectSession {
       if (hashOf(text) !== known.hash) {
         this.events.fileChanged(relativePath);
       }
+    }
+  }
+
+  async #checkPdfChange(relativePath: string): Promise<void> {
+    const known = this.#knownPdfs.get(relativePath);
+    if (known === undefined) {
+      return;
+    }
+    try {
+      const absolute = await resolveRealProjectPath(this.root, relativePath);
+      const hash = hashOf(new Uint8Array(await readFile(absolute)));
+      if (hash !== known) {
+        this.#knownPdfs.set(relativePath, hash);
+        this.events.fileChanged(relativePath);
+      }
+    } catch {
+      this.#knownPdfs.delete(relativePath);
     }
   }
 }

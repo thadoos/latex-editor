@@ -178,6 +178,10 @@ export function registerIpc({
     requireSession().readFile(requireString(path, "path")),
   );
 
+  handle(IpcChannel.readPdfFile, (_event, path) =>
+    requireSession().readPdfFile(requireString(path, "path")),
+  );
+
   handle(IpcChannel.writeFile, (_event, path, content) =>
     requireSession().writeFile(requireString(path, "path"), requireString(content, "content")),
   );

@@ -18,6 +18,13 @@ export interface PreviewViewState {
   readonly fitWidth: boolean;
 }
 
+export const EMPTY_VIEW: PreviewViewState = {
+  pageNumber: 0,
+  pagesCount: 0,
+  scale: 1,
+  fitWidth: true,
+};
+
 interface Layer {
   readonly container: HTMLDivElement;
   readonly eventBus: EventBus;

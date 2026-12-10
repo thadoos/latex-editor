@@ -1,6 +1,8 @@
 import { EditorView } from "@codemirror/view";
 import { useEffect, useRef, useState, type DragEvent } from "react";
+import { isPdf } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
+import { PdfFileView } from "./PdfFileView";
 
 const LAST_TAB_SHORTCUT = 9;
 
@@ -118,7 +120,16 @@ export function EditorPane() {
           );
         })}
       </div>
-      <div className="editor-host" ref={hostRef} hidden={activePath === null} />
+      <div className="editor-body">
+        <div
+          className="editor-host"
+          ref={hostRef}
+          hidden={activePath === null || isPdf(activePath)}
+        />
+        {openPaths.filter(isPdf).map((path) => (
+          <PdfFileView key={path} path={path} hidden={path !== activePath} />
+        ))}
+      </div>
       {activePath === null && <div className="pane-empty">Select a file to edit.</div>}
     </section>
   );
