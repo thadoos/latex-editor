@@ -377,6 +377,8 @@ describe("Workspace vim mode", () => {
 
     await workspace.updateSettings({ vimMode: false });
     expect(hasVim(view.state)).toBe(false);
+    await workspace.openFile(PATH);
+    expect(hasVim(view.state)).toBe(false);
   });
 
   it("applies to a file first opened after it is enabled", async () => {
