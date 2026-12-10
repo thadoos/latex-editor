@@ -2,6 +2,7 @@ import type { ViewMode } from "../../../shared/api";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { CompileStatus } from "./CompileStatus";
 import { Segmented } from "./Segmented";
+import { SidebarToggle } from "./SidebarToggle";
 
 const VIEW_MODES: readonly { readonly value: ViewMode; readonly label: string }[] = [
   { value: "source", label: "Source" },
@@ -11,10 +12,15 @@ const VIEW_MODES: readonly { readonly value: ViewMode; readonly label: string }[
 
 export function Toolbar() {
   const workspace = useWorkspace();
-  const { autoCompile, layout } = useWorkspaceSnapshot();
+  const { autoCompile, layout, settings } = useWorkspaceSnapshot();
 
   return (
     <header className="toolbar">
+      {settings?.sidebarCollapsed === true && (
+        <div className="toolbar__leading">
+          <SidebarToggle />
+        </div>
+      )}
       <div className="toolbar__center">
         <Segmented
           label="Layout"

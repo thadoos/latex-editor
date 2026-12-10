@@ -71,6 +71,7 @@ export interface AppSettings {
   readonly customTexPath: string | null;
   readonly theme: ThemePreference;
   readonly sidebarStyle: SidebarStyle;
+  readonly sidebarCollapsed: boolean;
   readonly updateChannel: UpdateChannel;
   readonly recentProjects: readonly string[];
   readonly projectLayouts: Readonly<Record<string, ProjectLayout>>;
@@ -100,6 +101,7 @@ export type MenuCommand =
   | "clean-build"
   | "reveal-project"
   | "settings"
+  | "toggle-sidebar"
   | "view-source"
   | "view-split"
   | "view-preview"
@@ -170,7 +172,15 @@ export interface LatexAppApi {
   getSettings(): Promise<AppSettings>;
   updateSettings(
     patch: Partial<
-      Pick<AppSettings, "texSource" | "theme" | "sidebarStyle" | "updateChannel" | "projectLayouts">
+      Pick<
+        AppSettings,
+        | "texSource"
+        | "theme"
+        | "sidebarStyle"
+        | "sidebarCollapsed"
+        | "updateChannel"
+        | "projectLayouts"
+      >
     >,
   ): Promise<AppSettings>;
 }

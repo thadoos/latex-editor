@@ -30,7 +30,7 @@ export function ProjectSwitcher() {
       const target = event.target as Element;
       if (
         !rootRef.current?.contains(target) &&
-        target.closest(".sidebar__project-button") === null
+        target.closest(".sidenav__project-button") === null
       ) {
         workspace.setDialog(null);
       }

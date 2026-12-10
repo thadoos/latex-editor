@@ -209,6 +209,11 @@ export class Workspace {
     }
   }
 
+  toggleSidebar(): void {
+    const collapsed = this.#snapshot.settings?.sidebarCollapsed ?? false;
+    void this.updateSettings({ sidebarCollapsed: !collapsed });
+  }
+
   setDialog(dialog: WorkspaceDialog): void {
     this.#update({ dialog });
   }

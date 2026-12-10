@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { FileTree } from "./FileTree";
 import { ProjectSwitcher } from "./ProjectSwitcher";
+import { SidebarToggle } from "./SidebarToggle";
 
 type SidebarView = "files" | "outline" | "bibliography";
 
@@ -34,7 +35,7 @@ function Outline() {
   const { index } = useWorkspaceSnapshot();
   const outline = index?.outline ?? [];
   if (outline.length === 0) {
-    return <p className="sidebar__empty">No sections yet.</p>;
+    return <p className="sidenav__empty">No sections yet.</p>;
   }
   const minLevel = Math.min(...outline.map((entry) => entry.level));
   return (
@@ -66,14 +67,14 @@ function Bibliography() {
   return (
     <div className="bibliography">
       <input
-        className="sidebar__filter"
+        className="sidenav__filter"
         placeholder="Filter entries"
         value={filter}
         onChange={(event) => {
           setFilter(event.target.value);
         }}
       />
-      {entries.length === 0 && <p className="sidebar__empty">No bibliography entries.</p>}
+      {entries.length === 0 && <p className="sidenav__empty">No bibliography entries.</p>}
       <ul className="tree">
         {entries.map((entry) => (
           <li key={`${entry.file}:${entry.key}`}>
@@ -103,22 +104,49 @@ function Bibliography() {
   );
 }
 
-export function Sidebar() {
+interface SidebarProps {
+  readonly floating: boolean;
+  readonly revealed: boolean;
+  readonly width: number;
+  readonly onPointerEnter: () => void;
+  readonly onPointerLeave: () => void;
+}
+
+export function Sidebar({
+  floating,
+  revealed,
+  width,
+  onPointerEnter,
+  onPointerLeave,
+}: SidebarProps) {
   const workspace = useWorkspace();
   const { project, dialog } = useWorkspaceSnapshot();
   const [view, setView] = useState<SidebarView>("files");
 
   if (project === null) {
-    return <aside className="sidebar sidebar--empty">Open a folder to start.</aside>;
+    return <aside className="sidenav sidenav--empty">Open a folder to start.</aside>;
   }
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar__titlebar" />
-      <div className="sidebar__project">
+    <aside
+      className={[
+        "sidenav",
+        floating ? "sidenav--floating" : "",
+        floating && revealed ? "sidenav--revealed" : "",
+      ].join(" ")}
+      style={floating ? { width: `${String(width)}px` } : undefined}
+      aria-hidden={floating && !revealed ? true : undefined}
+      inert={floating && !revealed}
+      onPointerEnter={floating ? onPointerEnter : undefined}
+      onPointerLeave={floating ? onPointerLeave : undefined}
+    >
+      <div className="sidenav__titlebar">
+        <SidebarToggle />
+      </div>
+      <div className="sidenav__project">
         <button
           type="button"
-          className="sidebar__project-button"
+          className="sidenav__project-button"
           title={`${project.root}\nSwitch project (⇧⌘O)`}
           aria-haspopup="dialog"
           aria-expanded={dialog === "switch-project"}
@@ -126,7 +154,7 @@ export function Sidebar() {
             workspace.setDialog(dialog === "switch-project" ? null : "switch-project");
           }}
         >
-          <span className="sidebar__project-name">{project.name}</span>
+          <span className="sidenav__project-name">{project.name}</span>
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path
               fill="none"
@@ -140,7 +168,7 @@ export function Sidebar() {
         </button>
         {dialog === "switch-project" && <ProjectSwitcher />}
       </div>
-      <div className="sidebar__tabs" role="tablist">
+      <div className="sidenav__tabs" role="tablist">
         {VIEWS.map((item) => (
           <button
             key={item.id}
@@ -167,15 +195,15 @@ export function Sidebar() {
           </button>
         ))}
       </div>
-      <div className="sidebar__content">
+      <div className="sidenav__content">
         {view === "files" && <FileTree />}
         {view === "outline" && <Outline />}
         {view === "bibliography" && <Bibliography />}
       </div>
-      <div className="sidebar__footer">
+      <div className="sidenav__footer">
         <button
           type="button"
-          className="sidebar__settings"
+          className="sidenav__settings"
           title="Settings (⌘,)"
           onClick={() => {
             workspace.setDialog("settings");

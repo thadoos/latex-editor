@@ -70,7 +70,7 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
           })),
         },
         { type: "separator" },
-        command("Compile", "compile", "CmdOrCtrl+B"),
+        command("Compile", "compile", "CmdOrCtrl+Enter"),
         command("Save PDF As…", "save-pdf", "CmdOrCtrl+Shift+E"),
         command("Clean Build Folder", "clean-build"),
         command(isMac ? "Reveal in Finder" : "Show in Folder", "reveal-project"),
@@ -81,6 +81,8 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
     {
       label: "View",
       submenu: [
+        command("Toggle Sidebar", "toggle-sidebar", "CmdOrCtrl+B"),
+        { type: "separator" },
         command("Source Only", "view-source", "CmdOrCtrl+Alt+1"),
         command("Source and Preview", "view-split", "CmdOrCtrl+Alt+2"),
         command("Preview Only", "view-preview", "CmdOrCtrl+Alt+3"),

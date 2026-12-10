@@ -17,6 +17,7 @@ describe("parseAppSettings", () => {
         customTexPath: "/opt/tex/bin",
         theme: "neon",
         sidebarStyle: "glass",
+        sidebarCollapsed: "yes",
         updateChannel: "beta",
         recentProjects: ["/a", 3, "/b"],
         projectLayouts: {
@@ -35,6 +36,7 @@ describe("parseAppSettings", () => {
       customTexPath: "/opt/tex/bin",
       theme: "system",
       sidebarStyle: "translucent",
+      sidebarCollapsed: false,
       updateChannel: "beta",
       recentProjects: ["/a", "/b"],
       projectLayouts: {
@@ -60,12 +62,14 @@ describe("sanitiseSettingsPatch", () => {
       sanitiseSettingsPatch({
         theme: "light",
         sidebarStyle: "opaque",
+        sidebarCollapsed: true,
         updateChannel: "nightly",
         evil: true,
       }),
     ).toEqual({
       theme: "light",
       sidebarStyle: "opaque",
+      sidebarCollapsed: true,
       updateChannel: "stable",
     });
     expect(sanitiseSettingsPatch(null)).toEqual({});

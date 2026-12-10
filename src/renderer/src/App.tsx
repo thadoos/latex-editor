@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MenuCommand } from "../../shared/api";
 import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
@@ -17,6 +17,7 @@ import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-contex
 const SIDEBAR_RANGE = [160, 420] as const;
 const EDITOR_RANGE = [0.2, 0.8] as const;
 const SPLITTER_WIDTH = 8;
+const PEEK_HIDE_DELAY_MS = 350;
 
 function clamp(value: number, [min, max]: readonly [number, number]): number {
   return Math.min(Math.max(value, min), max);
@@ -44,6 +45,9 @@ function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
     settings: () => {
       workspace.setDialog("settings");
     },
+    "toggle-sidebar": () => {
+      workspace.toggleSidebar();
+    },
     "view-source": () => {
       workspace.setLayout({ viewMode: "source" });
     },
@@ -60,8 +64,32 @@ function runMenuCommand(workspace: Workspace, command: MenuCommand): void {
 
 function ProjectWorkspace() {
   const workspace = useWorkspace();
-  const { layout, error } = useWorkspaceSnapshot();
+  const { layout, error, settings, dialog } = useWorkspaceSnapshot();
   const shellRef = useRef<HTMLDivElement>(null);
+  const hideTimer = useRef<number | null>(null);
+  const [peeking, setPeeking] = useState(false);
+  const collapsed = settings?.sidebarCollapsed ?? false;
+  const revealed = collapsed && (peeking || dialog === "switch-project");
+
+  const cancelHide = () => {
+    if (hideTimer.current !== null) {
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+  };
+  const peek = () => {
+    cancelHide();
+    setPeeking(true);
+  };
+  const scheduleHide = () => {
+    cancelHide();
+    hideTimer.current = window.setTimeout(() => {
+      hideTimer.current = null;
+      setPeeking(false);
+    }, PEEK_HIDE_DELAY_MS);
+  };
+
+  useEffect(() => cancelHide, []);
   const contentRef = useRef<HTMLElement>(null);
   const showEditor = layout.viewMode !== "preview";
   const showPreview = layout.viewMode !== "source";
@@ -89,24 +117,35 @@ function ProjectWorkspace() {
   return (
     <div
       ref={shellRef}
-      className="shell"
+      className={`shell ${collapsed ? "shell--collapsed" : ""}`}
       style={{
-        gridTemplateColumns: `${String(layout.sidebarWidth)}px ${String(SPLITTER_WIDTH)}px minmax(0, 1fr)`,
+        gridTemplateColumns: collapsed
+          ? "minmax(0, 1fr)"
+          : `${String(layout.sidebarWidth)}px ${String(SPLITTER_WIDTH)}px minmax(0, 1fr)`,
       }}
     >
-      <Sidebar />
-      <Splitter
-        label="Resize sidebar"
-        onMove={(clientX) => {
-          const left = shellRef.current?.getBoundingClientRect().left ?? 0;
-          workspace.setLayout({ sidebarWidth: clamp(clientX - left, SIDEBAR_RANGE) });
-        }}
-        onStep={(direction) => {
-          workspace.setLayout({
-            sidebarWidth: clamp(layout.sidebarWidth + direction * 16, SIDEBAR_RANGE),
-          });
-        }}
+      {collapsed && <div className="sidenav-hotzone" aria-hidden="true" onPointerEnter={peek} />}
+      <Sidebar
+        floating={collapsed}
+        revealed={revealed}
+        width={layout.sidebarWidth}
+        onPointerEnter={peek}
+        onPointerLeave={scheduleHide}
       />
+      {!collapsed && (
+        <Splitter
+          label="Resize sidebar"
+          onMove={(clientX) => {
+            const left = shellRef.current?.getBoundingClientRect().left ?? 0;
+            workspace.setLayout({ sidebarWidth: clamp(clientX - left, SIDEBAR_RANGE) });
+          }}
+          onStep={(direction) => {
+            workspace.setLayout({
+              sidebarWidth: clamp(layout.sidebarWidth + direction * 16, SIDEBAR_RANGE),
+            });
+          }}
+        />
+      )}
       <div className="main">
         <Toolbar />
         {error !== null && (

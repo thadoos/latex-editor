@@ -8,6 +8,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   customTexPath: null,
   theme: "system",
   sidebarStyle: "translucent",
+  sidebarCollapsed: false,
   updateChannel: "stable",
   recentProjects: [],
   projectLayouts: {},
@@ -72,6 +73,7 @@ export function parseAppSettings(json: string): AppSettings {
         : null,
     theme: pick(record.theme, THEMES, DEFAULT_APP_SETTINGS.theme),
     sidebarStyle: pick(record.sidebarStyle, SIDEBAR_STYLES, DEFAULT_APP_SETTINGS.sidebarStyle),
+    sidebarCollapsed: record.sidebarCollapsed === true,
     updateChannel: pick(record.updateChannel, CHANNELS, DEFAULT_APP_SETTINGS.updateChannel),
     recentProjects: Array.isArray(record.recentProjects)
       ? record.recentProjects
@@ -83,7 +85,10 @@ export function parseAppSettings(json: string): AppSettings {
 }
 
 export type RendererSettingsPatch = Partial<
-  Pick<AppSettings, "texSource" | "theme" | "sidebarStyle" | "updateChannel" | "projectLayouts">
+  Pick<
+    AppSettings,
+    "texSource" | "theme" | "sidebarStyle" | "sidebarCollapsed" | "updateChannel" | "projectLayouts"
+  >
 >;
 
 const RENDERER_TEX_SOURCES = new Set(["auto", "managed"]);
@@ -103,6 +108,9 @@ export function sanitiseSettingsPatch(patch: unknown): RendererSettingsPatch {
   }
   if ("sidebarStyle" in record) {
     result.sidebarStyle = merged.sidebarStyle;
+  }
+  if ("sidebarCollapsed" in record) {
+    result.sidebarCollapsed = merged.sidebarCollapsed;
   }
   if ("updateChannel" in record) {
     result.updateChannel = merged.updateChannel;
