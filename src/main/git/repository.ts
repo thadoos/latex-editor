@@ -46,7 +46,7 @@ const ALLOWED_CREDENTIAL_HELPERS = new Set([
   "wincred",
   "netrc",
 ]);
-const CREDENTIAL_HELPER_OPTION = /^--[A-Za-z][A-Za-z-]*(=[A-Za-z0-9_./~:-]*)?$/;
+const CACHE_TIMEOUT_OPTION = /^--timeout=[0-9]+$/;
 const CONFIG_UNVERIFIED_MESSAGE =
   "Could not verify the repository config (git too old or config unreadable). Network operations are blocked.";
 const REPO_CONTROLLED_SCOPES = new Set(["local", "worktree", "command"]);
@@ -90,7 +90,8 @@ function isUnsafeCredentialHelper(key: string, value: string): boolean {
   if (trimmed === "") return false;
   const [name = "", ...options] = trimmed.split(/\s+/);
   if (!ALLOWED_CREDENTIAL_HELPERS.has(name)) return true;
-  return !options.every((option) => CREDENTIAL_HELPER_OPTION.test(option));
+  if (options.length === 0) return false;
+  return !(name === "cache" && options.length === 1 && CACHE_TIMEOUT_OPTION.test(options[0] ?? ""));
 }
 
 function failure(error: unknown): GitActionResult {

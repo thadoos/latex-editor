@@ -384,10 +384,29 @@ describe("GitRepository network operations", () => {
       }
     });
 
+    it("does not block global-scope credential helpers with options", async () => {
+      const { work, other } = await makeConnected();
+      const globalConfig = join(await makeProject({}), "gitconfig");
+      await writeFile(
+        globalConfig,
+        "[credential]\n\thelper = store --file=/home/u/.creds\n\thelper = cache --socket=/tmp/s\n",
+      );
+      vi.stubEnv("GIT_CONFIG_GLOBAL", globalConfig);
+      try {
+        await pushFromOther(other, "b.tex", "two\n");
+        const repo = await GitRepository.open(work);
+        expect(await repo.fetch()).toEqual({ ok: true });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it.each([
       ["osxkeychain", "credential.helper"],
+      ["store", "credential.helper"],
+      ["cache", "credential.helper"],
       ["cache --timeout=3600", "credential.helper"],
-      ["store --file=/home/u/.creds", "credential.https://example.com.helper"],
+      ["cache --timeout=3600", "credential.https://example.com.helper"],
       ["", "credential.helper"],
     ])("allows the local credential helper %j", async (value, key) => {
       const { work } = await makeConnected();
@@ -396,25 +415,33 @@ describe("GitRepository network operations", () => {
       expect(await repo.fetch()).toEqual({ ok: true });
     });
 
-    it.each(["/tmp/evil", "./evil", "!echo x", "foo", "store; touch x", "cache --timeout=$(id)"])(
-      "blocks the local credential helper %j",
-      async (value) => {
-        const { results, marker } = await blockedCase((work, file) => {
-          git(
-            work,
-            "config",
-            "--local",
-            "credential.helper",
-            value.replace("touch x", `touch ${file}`),
-          );
-        });
-        for (const result of results) {
-          expect(result.ok).toBe(false);
-          if (!result.ok) expect(result.message).toContain("credential.helper");
-        }
-        expect(await exists(marker)).toBe(false);
-      },
-    );
+    it.each([
+      "/tmp/evil",
+      "./evil",
+      "!echo x",
+      "foo",
+      "store; touch x",
+      "cache --timeout=$(id)",
+      "store --file=/home/u/.creds",
+      "cache --socket=/tmp/s",
+      "cache --timeout=3600 --file=x",
+      "osxkeychain --foo",
+    ])("blocks the local credential helper %j", async (value) => {
+      const { results, marker } = await blockedCase((work, file) => {
+        git(
+          work,
+          "config",
+          "--local",
+          "credential.helper",
+          value.replace("touch x", `touch ${file}`),
+        );
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("credential.helper");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
 
     it.each(["gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program"])(
       "blocks a local %s",
