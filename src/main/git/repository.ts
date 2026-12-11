@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, sep, win32 } from "node:path";
 import type {
   GitActionResult,
   GitCommit,
@@ -31,7 +31,21 @@ const IDENTITY_MESSAGE = [
   'git config --global user.email "you@example.com"',
 ].join("\n");
 
-const EMPTY_SIDES: GitDiffSides = { original: "", modified: "", binary: false, tooLarge: false };
+function assertProjectPath(root: string, path: string): void {
+  if (path === "") throw new Error("Path must not be empty");
+  if (path.includes("\0")) throw new Error("Path must not contain NUL bytes");
+  if (isAbsolute(path) || win32.isAbsolute(path)) {
+    throw new Error(`Path must be relative to the project: ${path}`);
+  }
+  const location = relative(root, join(root, path));
+  if (location === ".." || location.startsWith(`..${sep}`) || isAbsolute(location)) {
+    throw new Error(`Path is outside the project: ${path}`);
+  }
+}
+
+function assertHash(hash: string): void {
+  if (!HASH_PATTERN.test(hash)) throw new Error("Invalid commit hash");
+}
 
 function isMissingGit(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -110,6 +124,10 @@ export class GitRepository {
     return result;
   }
 
+  #assertPaths(paths: readonly string[]): void {
+    for (const path of paths) assertProjectPath(this.#root, path);
+  }
+
   #git(args: readonly string[], options: { input?: string; readOnly?: boolean } = {}) {
     return runGit({
       cwd: this.#root,
@@ -131,6 +149,11 @@ export class GitRepository {
 
   async #pathAction(args: readonly string[], paths: readonly string[]): Promise<GitActionResult> {
     if (paths.length === 0) return { ok: true };
+    try {
+      this.#assertPaths(paths);
+    } catch (error) {
+      return failure(error);
+    }
     return this.#action([...args, "--", ...paths]);
   }
 
@@ -165,6 +188,7 @@ export class GitRepository {
   async #unstage(paths: readonly string[]): Promise<GitActionResult> {
     if (paths.length === 0) return { ok: true };
     try {
+      this.#assertPaths(paths);
       if (await this.#hasCommits()) {
         return await this.#action(["restore", "--staged", "--", ...paths]);
       }
@@ -177,6 +201,7 @@ export class GitRepository {
   async #discard(paths: readonly string[]): Promise<GitActionResult> {
     if (paths.length === 0) return { ok: true };
     try {
+      this.#assertPaths(paths);
       const listed = await this.#git(["ls-files", "-z", "--", ...paths], { readOnly: true });
       const tracked = new Set(listed.stdout.toString("utf8").split("\0").filter(Boolean));
       const trackedPaths = paths.filter((path) => tracked.has(path));
@@ -223,6 +248,7 @@ export class GitRepository {
   }
 
   async #log(request: GitLogRequest): Promise<GitCommit[]> {
+    if (request.path !== null) assertProjectPath(this.#root, request.path);
     try {
       if (!(await this.#hasCommits())) return [];
       const args = [
@@ -247,7 +273,7 @@ export class GitRepository {
   }
 
   async #commitFiles(hash: string): Promise<GitCommitFile[]> {
-    if (!HASH_PATTERN.test(hash)) return [];
+    assertHash(hash);
     const prefix = await this.#prefix();
     const parent = await this.#git(["rev-parse", "--verify", "-q", `${hash}^`], {
       readOnly: true,
@@ -261,6 +287,9 @@ export class GitRepository {
   }
 
   async #diffSides(target: GitDiffTarget): Promise<GitDiffSides> {
+    assertProjectPath(this.#root, target.path);
+    if (target.originalPath !== null) assertProjectPath(this.#root, target.originalPath);
+    if (target.kind === "commit") assertHash(target.hash);
     const originalPath = target.originalPath ?? target.path;
     let original: Blob;
     let modified: Blob;
@@ -273,7 +302,6 @@ export class GitRepository {
       original = await this.#gitBlob(`:./${originalPath}`);
       modified = await this.#workingBlob(target.path);
     } else {
-      if (!HASH_PATTERN.test(target.hash)) return EMPTY_SIDES;
       const parent = await this.#git(["rev-parse", "--verify", "-q", `${target.hash}^`], {
         readOnly: true,
       });

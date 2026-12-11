@@ -381,4 +381,82 @@ describe("GitRepository", () => {
     const paged = await repo.log({ skip: 1, limit: 1, path: null });
     expect(paged.map((c) => c.subject)).toEqual(["add a"]);
   });
+  describe("path and hash confinement", () => {
+    async function setup() {
+      const parent = await mkdtemp(join(tmpdir(), "confine-"));
+      const root = join(parent, "project");
+      await mkdir(root);
+      git(root, "init", "-q");
+      configure(root);
+      await writeFile(join(root, "a.tex"), "one\n");
+      await writeFile(join(parent, "outside"), "secret\n");
+      const repo = await GitRepository.open(root);
+      await repo.stageAll();
+      await repo.commit("first");
+      const [commit] = await repo.log({ skip: 0, limit: 1, path: null });
+      return { parent, root, repo, hash: commit?.hash ?? "" };
+    }
+
+    const badPaths = (parent: string) => ["../outside", join(parent, "outside"), "", "a\0b"];
+
+    it("action methods reject bad paths and leave outside files alone", async () => {
+      const { parent, repo } = await setup();
+      for (const path of badPaths(parent)) {
+        for (const result of [
+          await repo.stage([path]),
+          await repo.unstage([path]),
+          await repo.discard([path]),
+        ]) {
+          expect(result.ok).toBe(false);
+        }
+      }
+      expect(await readFile(join(parent, "outside"), "utf8")).toBe("secret\n");
+    });
+
+    it("log rejects bad paths", async () => {
+      const { parent, repo } = await setup();
+      for (const path of badPaths(parent)) {
+        await expect(repo.log({ skip: 0, limit: 5, path })).rejects.toThrow();
+      }
+    });
+
+    it("diffSides rejects bad paths for working and commit targets", async () => {
+      const { parent, repo, hash } = await setup();
+      for (const path of badPaths(parent)) {
+        for (const staged of [true, false]) {
+          await expect(
+            repo.diffSides({ kind: "working", path, originalPath: null, staged }),
+          ).rejects.toThrow();
+          await expect(
+            repo.diffSides({ kind: "working", path: "a.tex", originalPath: path, staged }),
+          ).rejects.toThrow();
+        }
+        await expect(
+          repo.diffSides({ kind: "commit", hash, path, originalPath: null }),
+        ).rejects.toThrow();
+        await expect(
+          repo.diffSides({ kind: "commit", hash, path: "a.tex", originalPath: path }),
+        ).rejects.toThrow();
+      }
+    });
+
+    it("rejects hashes that are not hex", async () => {
+      const { root, repo } = await setup();
+      for (const hash of ["--output=x", "HEAD", "abc", "zzzz1234"]) {
+        await expect(repo.commitFiles(hash)).rejects.toThrow();
+        await expect(
+          repo.diffSides({ kind: "commit", hash, path: "a.tex", originalPath: null }),
+        ).rejects.toThrow();
+      }
+      expect(await exists(join(root, "x"))).toBe(false);
+      expect(await exists(join(root, "--output=x"))).toBe(false);
+    });
+
+    it("still accepts nested relative paths that stay inside", async () => {
+      const { root, repo } = await setup();
+      await mkdir(join(root, "sub"));
+      await writeFile(join(root, "sub", "b.tex"), "b");
+      expect(await repo.stage(["sub/../sub/b.tex"])).toEqual({ ok: true });
+    });
+  });
 });
