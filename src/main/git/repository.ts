@@ -6,16 +6,13 @@ import type {
   GitCommitFile,
   GitDiffSides,
   GitDiffTarget,
+  GitLogRequest,
   GitState,
 } from "../../shared/git";
 import { parseLog, parseNameStatus, parseStatusV2 } from "./parse";
 import { runGit, type RunGitResult } from "./run-git";
 
-export interface GitLogRequest {
-  readonly skip: number;
-  readonly limit: number;
-  readonly path: string | null;
-}
+export type { GitLogRequest };
 
 type Blob = { readonly kind: "text"; readonly data: Buffer } | { readonly kind: "large" };
 

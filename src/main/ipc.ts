@@ -11,6 +11,10 @@ import {
   type WebContents,
 } from "electron";
 import { IpcChannel, type ProjectInfo } from "../shared/api";
+import { parseDiffTarget, type GitLogRequest } from "../shared/git";
+import { GitService } from "./git/git-service";
+import { watchGitMetadata } from "./git/git-watcher";
+import { GitRepository } from "./git/repository";
 import { ProjectSession } from "./project/session";
 import { writeTemplate } from "./project/templates";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
@@ -29,6 +33,33 @@ function requireNumber(value: unknown, name: string): number {
     throw new TypeError(`${name} must be a finite number`);
   }
   return value;
+}
+
+function requireStringArray(value: unknown, name: string): readonly string[] {
+  if (!isStringArray(value)) {
+    throw new TypeError(`${name} must be an array of strings`);
+  }
+  return value;
+}
+
+function requireNonNegativeInteger(value: unknown, name: string): number {
+  const number = requireNumber(value, name);
+  if (!Number.isInteger(number) || number < 0) {
+    throw new TypeError(`${name} must be a non-negative integer`);
+  }
+  return number;
+}
+
+function requireLogRequest(value: unknown): GitLogRequest {
+  if (typeof value !== "object" || value === null) {
+    throw new TypeError("request must be an object");
+  }
+  const { skip, limit, path } = value as Record<string, unknown>;
+  return {
+    skip: requireNonNegativeInteger(skip, "skip"),
+    limit: Math.min(1000, Math.max(1, requireNonNegativeInteger(limit, "limit"))),
+    path: path === null ? null : requireString(path, "path"),
+  };
 }
 
 function requireString(value: unknown, name: string): string {
@@ -75,6 +106,18 @@ export function registerIpc({
   onSettingsChanged,
 }: IpcDependencies): IpcHandle {
   let session: ProjectSession | null = null;
+  let git: { readonly service: GitService; readonly close: () => void } | null = null;
+
+  const refreshGit = () => {
+    git?.service.refresh();
+  };
+
+  const requireGit = (): GitService => {
+    if (git === null) {
+      throw new Error("No project is open");
+    }
+    return git.service;
+  };
 
   const broadcast = (channel: string, payload: unknown) => {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -135,21 +178,42 @@ export function registerIpc({
   };
 
   const openSession = async (root: string): Promise<ProjectInfo> => {
+    git?.close();
+    git = null;
     session?.close();
     session = await ProjectSession.open(root, () => texManager.current(), {
       compileState: (state) => {
         broadcast(IpcChannel.compileState, state);
+        if (state.status !== "compiling") {
+          refreshGit();
+        }
       },
       treeChanged: (tree) => {
         broadcast(IpcChannel.treeChanged, tree);
+        refreshGit();
       },
       fileChanged: (path) => {
         broadcast(IpcChannel.fileChanged, path);
+        refreshGit();
       },
       sourcesChanged: () => {
         broadcast(IpcChannel.sourcesChanged, null);
+        refreshGit();
       },
     });
+    const service = new GitService(await GitRepository.open(root), () => {
+      broadcast(IpcChannel.gitChanged, null);
+    });
+    const watcher = watchGitMetadata(root, () => {
+      service.refresh();
+    });
+    git = {
+      service,
+      close: () => {
+        watcher.close();
+        service.close();
+      },
+    };
     await settings.addRecentProject(root);
     onSettingsChanged();
     return session.info();
@@ -315,6 +379,44 @@ export function registerIpc({
       requireNumber(y, "y"),
     ),
   );
+
+  handle(IpcChannel.gitState, () => requireGit().state());
+
+  handle(IpcChannel.gitInit, () => requireGit().init());
+
+  handle(IpcChannel.gitStage, (_event, paths) =>
+    requireGit().stage(requireStringArray(paths, "paths")),
+  );
+
+  handle(IpcChannel.gitUnstage, (_event, paths) =>
+    requireGit().unstage(requireStringArray(paths, "paths")),
+  );
+
+  handle(IpcChannel.gitDiscard, (_event, paths) =>
+    requireGit().discard(requireStringArray(paths, "paths")),
+  );
+
+  handle(IpcChannel.gitStageAll, () => requireGit().stageAll());
+
+  handle(IpcChannel.gitUnstageAll, () => requireGit().unstageAll());
+
+  handle(IpcChannel.gitCommit, (_event, message) =>
+    requireGit().commit(requireString(message, "message")),
+  );
+
+  handle(IpcChannel.gitLog, (_event, request) => requireGit().log(requireLogRequest(request)));
+
+  handle(IpcChannel.gitCommitFiles, (_event, hash) =>
+    requireGit().commitFiles(requireString(hash, "hash")),
+  );
+
+  handle(IpcChannel.gitDiffSides, (_event, target) => {
+    const parsed = parseDiffTarget(target);
+    if (parsed === null) {
+      throw new TypeError("target is not a valid diff target");
+    }
+    return requireGit().diffSides(parsed);
+  });
 
   handle(IpcChannel.getTexStatus, () => texManager.status);
 

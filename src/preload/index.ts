@@ -1,4 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
+import type {
+  GitActionResult,
+  GitCommit,
+  GitCommitFile,
+  GitDiffSides,
+  GitState,
+} from "../shared/git";
 import {
   IpcChannel,
   type AppSettings,
@@ -123,6 +130,26 @@ const api: LatexAppApi = {
   onTexStatus: (listener) =>
     subscribe(IpcChannel.texStatus, (payload) => {
       listener(payload as TexStatus);
+    }),
+  gitState: () => ipcRenderer.invoke(IpcChannel.gitState) as Promise<GitState>,
+  gitInit: () => ipcRenderer.invoke(IpcChannel.gitInit) as Promise<GitActionResult>,
+  gitStage: (paths) => ipcRenderer.invoke(IpcChannel.gitStage, paths) as Promise<GitActionResult>,
+  gitUnstage: (paths) =>
+    ipcRenderer.invoke(IpcChannel.gitUnstage, paths) as Promise<GitActionResult>,
+  gitDiscard: (paths) =>
+    ipcRenderer.invoke(IpcChannel.gitDiscard, paths) as Promise<GitActionResult>,
+  gitStageAll: () => ipcRenderer.invoke(IpcChannel.gitStageAll) as Promise<GitActionResult>,
+  gitUnstageAll: () => ipcRenderer.invoke(IpcChannel.gitUnstageAll) as Promise<GitActionResult>,
+  gitCommit: (message) =>
+    ipcRenderer.invoke(IpcChannel.gitCommit, message) as Promise<GitActionResult>,
+  gitLog: (request) => ipcRenderer.invoke(IpcChannel.gitLog, request) as Promise<GitCommit[]>,
+  gitCommitFiles: (hash) =>
+    ipcRenderer.invoke(IpcChannel.gitCommitFiles, hash) as Promise<GitCommitFile[]>,
+  gitDiffSides: (target) =>
+    ipcRenderer.invoke(IpcChannel.gitDiffSides, target) as Promise<GitDiffSides>,
+  onGitChanged: (listener) =>
+    subscribe(IpcChannel.gitChanged, () => {
+      listener();
     }),
   getSettings: () => ipcRenderer.invoke(IpcChannel.getSettings) as Promise<AppSettings>,
   updateSettings: (patch) =>

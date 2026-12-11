@@ -1,3 +1,13 @@
+import type {
+  GitActionResult,
+  GitCommit,
+  GitCommitFile,
+  GitDiffSides,
+  GitDiffTarget,
+  GitLogRequest,
+  GitState,
+} from "./git";
+
 export interface FileNode {
   readonly name: string;
   readonly path: string;
@@ -217,6 +227,18 @@ export interface LatexAppApi {
   installManagedTex(): void;
   chooseCustomTex(): Promise<void>;
   onTexStatus(listener: (status: TexStatus) => void): Unsubscribe;
+  gitState(): Promise<GitState>;
+  gitInit(): Promise<GitActionResult>;
+  gitStage(paths: readonly string[]): Promise<GitActionResult>;
+  gitUnstage(paths: readonly string[]): Promise<GitActionResult>;
+  gitDiscard(paths: readonly string[]): Promise<GitActionResult>;
+  gitStageAll(): Promise<GitActionResult>;
+  gitUnstageAll(): Promise<GitActionResult>;
+  gitCommit(message: string): Promise<GitActionResult>;
+  gitLog(request: GitLogRequest): Promise<readonly GitCommit[]>;
+  gitCommitFiles(hash: string): Promise<readonly GitCommitFile[]>;
+  gitDiffSides(target: GitDiffTarget): Promise<GitDiffSides>;
+  onGitChanged(listener: () => void): Unsubscribe;
   getSettings(): Promise<AppSettings>;
   updateSettings(
     patch: Partial<
@@ -274,6 +296,18 @@ export const IpcChannel = {
   chooseCustomTex: "tex:choose-custom",
   getSettings: "settings:get",
   updateSettings: "settings:update",
+  gitState: "git:state",
+  gitInit: "git:init",
+  gitStage: "git:stage",
+  gitUnstage: "git:unstage",
+  gitDiscard: "git:discard",
+  gitStageAll: "git:stage-all",
+  gitUnstageAll: "git:unstage-all",
+  gitCommit: "git:commit",
+  gitLog: "git:log",
+  gitCommitFiles: "git:commit-files",
+  gitDiffSides: "git:diff-sides",
+  gitChanged: "git:changed",
   flushRequest: "app:flush-request",
   flushDone: "app:flush-done",
 } as const;

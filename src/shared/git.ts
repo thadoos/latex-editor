@@ -56,6 +56,12 @@ export interface GitDiffSides {
   readonly tooLarge: boolean;
 }
 
+export interface GitLogRequest {
+  readonly skip: number;
+  readonly limit: number;
+  readonly path: string | null;
+}
+
 export type GitActionResult =
   { readonly ok: true } | { readonly ok: false; readonly message: string };
 
@@ -77,24 +83,26 @@ function isStringOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+export function parseDiffTarget(value: unknown): GitDiffTarget | null {
+  if (!isRecord(value)) return null;
+  const { kind, path, originalPath } = value;
+  if (typeof path !== "string" || !isStringOrNull(originalPath)) return null;
+  if (kind === "working") {
+    if (typeof value.staged !== "boolean") return null;
+    return { kind, path, originalPath, staged: value.staged };
+  }
+  if (kind === "commit") {
+    if (typeof value.hash !== "string") return null;
+    return { kind, hash: value.hash, path, originalPath };
+  }
+  return null;
+}
+
 export function decodeDiffKey(key: string): GitDiffTarget | null {
   if (!isDiffKey(key)) return null;
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(decodeURIComponent(key.slice(DIFF_KEY_PREFIX.length)));
+    return parseDiffTarget(JSON.parse(decodeURIComponent(key.slice(DIFF_KEY_PREFIX.length))));
   } catch {
     return null;
   }
-  if (!isRecord(parsed)) return null;
-  const { kind, path, originalPath } = parsed;
-  if (typeof path !== "string" || !isStringOrNull(originalPath)) return null;
-  if (kind === "working") {
-    if (typeof parsed.staged !== "boolean") return null;
-    return { kind, path, originalPath, staged: parsed.staged };
-  }
-  if (kind === "commit") {
-    if (typeof parsed.hash !== "string") return null;
-    return { kind, hash: parsed.hash, path, originalPath };
-  }
-  return null;
 }
