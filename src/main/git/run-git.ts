@@ -16,12 +16,21 @@ export interface RunGitResult {
 }
 
 const DEFAULT_TIMEOUT_MS = 60_000;
-const BASE_ARGS = ["--no-pager", "-c", "core.quotepath=off"];
+const STRIPPED_ENV = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_NAMESPACE",
+];
+const BASE_ARGS = ["--no-pager", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false"];
 
 export function runGit(options: RunGitOptions): Promise<RunGitResult> {
   return new Promise((resolve, reject) => {
     const env: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !STRIPPED_ENV.includes(name)),
+      ),
       GIT_TERMINAL_PROMPT: "0",
       LC_ALL: "C",
     };

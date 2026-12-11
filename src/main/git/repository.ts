@@ -200,8 +200,19 @@ export class GitRepository {
   async #commit(message: string): Promise<GitActionResult> {
     if (message.trim() === "") return { ok: false, message: "Enter a commit message" };
     try {
-      const staged = await this.#git(["diff", "--cached", "--quiet"], { readOnly: true });
-      if (staged.exitCode === 0) return { ok: false, message: "Nothing staged to commit" };
+      const staged = await this.#git(
+        ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", "-z"],
+        { readOnly: true },
+      );
+      const stagedPaths = staged.stdout.toString("utf8").split("\0").filter(Boolean);
+      if (stagedPaths.length === 0) return { ok: false, message: "Nothing staged to commit" };
+      const prefix = await this.#prefix();
+      if (stagedPaths.some((path) => !path.startsWith(prefix))) {
+        return {
+          ok: false,
+          message: "Changes are staged outside this project folder; unstage them first",
+        };
+      }
       const result = await this.#git(["commit", "-F", "-"], { input: message });
       if (result.exitCode === 0) return { ok: true };
       const text = outputText(result);
@@ -222,6 +233,8 @@ export class GitRepository {
         "--all",
         "--topo-order",
         "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
         `--skip=${String(Math.max(0, Math.floor(request.skip)))}`,
         `--max-count=${String(Math.max(1, Math.floor(request.limit)))}`,
         LOG_FORMAT,
@@ -244,7 +257,7 @@ export class GitRepository {
     });
     const range = parent.exitCode === 0 ? [`${hash}^`, hash] : ["--root", "--no-commit-id", hash];
     const result = await this.#git(
-      ["diff-tree", "--name-status", "-z", "-r", "-M", ...range, "--"],
+      ["diff-tree", "--no-ext-diff", "--name-status", "-z", "-r", "-M", ...range, "--"],
       { readOnly: true },
     );
     return result.exitCode === 0 ? parseNameStatus(result.stdout.toString("utf8"), prefix) : [];

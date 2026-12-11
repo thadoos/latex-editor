@@ -180,6 +180,29 @@ describe("GitRepository", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("commit refuses when changes are staged outside the project folder", async () => {
+    const root = await makeRepo({ "proj/a.tex": "one\n", "outside.tex": "two\n" });
+    const repo = await GitRepository.open(join(root, "proj"));
+    git(root, "add", "-A");
+    const result = await repo.commit("msg");
+    expect(result).toEqual({
+      ok: false,
+      message: "Changes are staged outside this project folder; unstage them first",
+    });
+    git(root, "rm", "--cached", "-q", "outside.tex");
+    expect(await repo.commit("msg")).toEqual({ ok: true });
+  });
+
+  it("state ignores inherited git location environment variables", async () => {
+    const root = await makeRepo({ "a.tex": "one\n" });
+    const repo = await GitRepository.open(root);
+    vi.stubEnv("GIT_DIR", join(root, "missing-git-dir"));
+    vi.stubEnv("GIT_WORK_TREE", join(root, "missing-tree"));
+    vi.stubEnv("GIT_INDEX_FILE", join(root, "missing-index"));
+    const status = await statusOf(repo);
+    expect(status.unstaged.map((c) => c.path)).toEqual(["a.tex"]);
+  });
+
   it("commit with nothing staged is rejected", async () => {
     const root = await makeRepo({ "a.tex": "one\n" });
     const repo = await GitRepository.open(root);
