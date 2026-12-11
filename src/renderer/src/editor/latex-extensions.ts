@@ -28,7 +28,7 @@ import { vimCompartment, vimExtension } from "./vim";
 
 export const externalReload = Annotation.define<boolean>();
 
-const latexHighlight = HighlightStyle.define([
+export const latexHighlight = HighlightStyle.define([
   { tag: tags.tagName, color: "var(--syn-command)" },
   { tag: tags.keyword, color: "var(--syn-keyword)" },
   { tag: tags.bracket, color: "var(--syn-bracket)" },
@@ -39,7 +39,7 @@ const latexHighlight = HighlightStyle.define([
   { tag: tags.variableName, color: "var(--syn-variable)" },
 ]);
 
-const editorTheme = EditorView.theme({
+export const editorTheme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "var(--canvas)", color: "var(--text)" },
   ".cm-scroller": {
     fontFamily: EDITOR_FONT_FAMILY,

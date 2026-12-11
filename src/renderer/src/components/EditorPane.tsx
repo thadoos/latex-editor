@@ -7,6 +7,7 @@ import { openEditorFind, stepEditorFind } from "../find/editor-find";
 import { paneRegistry } from "../panes/pane-registry";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { EditorFindBar } from "./find/EditorFindBar";
+import { DiffView } from "./git/DiffView";
 import { PdfFileView } from "./PdfFileView";
 
 const LAST_TAB_SHORTCUT = 9;
@@ -172,6 +173,9 @@ export function EditorPane() {
         <EditorFindBar />
         {openPaths.filter(isPdf).map((path) => (
           <PdfFileView key={path} path={path} hidden={path !== activePath} />
+        ))}
+        {openPaths.filter(isDiffKey).map((path) => (
+          <DiffView key={path} targetKey={path} hidden={path !== activePath} />
         ))}
       </div>
       {activePath === null && <div className="pane-empty">Select a file to edit.</div>}
