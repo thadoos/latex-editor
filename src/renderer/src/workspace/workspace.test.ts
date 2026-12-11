@@ -4,7 +4,13 @@ import { EditorView } from "@codemirror/view";
 import { Vim } from "@replit/codemirror-vim";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LatexAppApi, ProjectInfo, SaveResult } from "../../../shared/api";
-import { encodeDiffKey, type GitDiffTarget } from "../../../shared/git";
+import {
+  encodeDiffKey,
+  type GitDiffTarget,
+  type GitLineChange,
+  type GitState,
+} from "../../../shared/git";
+import { markedLines } from "../editor/git-gutter";
 import { vimCompartment } from "../editor/vim";
 import { AUTOSAVE_DELAY_MS, Workspace } from "./workspace";
 
@@ -43,13 +49,18 @@ interface FakeSettings {
 }
 
 async function openWorkspace(
-  overrides: { getSettings?: () => Promise<FakeSettings>; project?: ProjectInfo } = {},
+  overrides: {
+    getSettings?: () => Promise<FakeSettings>;
+    project?: ProjectInfo;
+    repo?: boolean;
+  } = {},
 ) {
   const disk = new Map([
     [PATH, "one"],
     ["other.tex", "two"],
   ]);
   let notifyFileChanged: (path: string) => void = () => undefined;
+  let notifyGitChanged: () => void = () => undefined;
   const writeFile = vi.fn(
     (path: string, text: string, baseText: string | null): Promise<SaveResult> => {
       if (baseText !== null && disk.get(path) !== baseText) {
@@ -73,6 +84,18 @@ async function openWorkspace(
     onFlushRequest: unsubscribe,
     onRecentProjectsChanged: unsubscribe,
     installUpdate,
+    onGitChanged: (listener: () => void) => {
+      notifyGitChanged = listener;
+      return () => undefined;
+    },
+    gitState: vi.fn((): Promise<GitState> =>
+      Promise.resolve(
+        overrides.repo === false
+          ? { kind: "no-repo" }
+          : ({ kind: "repo", status: { branch: "main" } } as unknown as GitState),
+      ),
+    ),
+    gitLineChanges: vi.fn((): Promise<readonly GitLineChange[]> => Promise.resolve([])),
     onFileChanged: (listener: (path: string) => void) => {
       notifyFileChanged = listener;
       return () => undefined;
@@ -110,6 +133,9 @@ async function openWorkspace(
     text: () => view.state.doc.toString(),
     type: (text: string) => {
       workspace.insertText(text);
+    },
+    notifyGitChanged: () => {
+      notifyGitChanged();
     },
     changeOnDisk: async (text: string) => {
       disk.set(PATH, text);
@@ -760,5 +786,112 @@ describe("Workspace diff tabs", () => {
 
     expect(await editor.workspace.saveAll()).toBe(false);
     expect(editor.conflicts()).toEqual([PATH]);
+  });
+});
+
+describe("Workspace git gutter", () => {
+  const ADDED: GitLineChange = { kind: "added", startLine: 1, endLine: 1 };
+
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  it("requests line changes for the active file on open", async () => {
+    const editor = await openWorkspace();
+    editor.api.gitLineChanges.mockResolvedValue([ADDED]);
+
+    await editor.workspace.openFile("other.tex", "permanent");
+    await vi.waitFor(() => {
+      expect([...markedLines(editor.view.state)]).toEqual([[1, "added"]]);
+    });
+
+    expect(editor.api.gitLineChanges).toHaveBeenLastCalledWith("other.tex");
+  });
+
+  it("requests line changes again after a successful save", async () => {
+    const editor = await openWorkspace();
+    await vi.waitFor(() => {
+      expect(editor.api.gitLineChanges).toHaveBeenCalled();
+    });
+    editor.api.gitLineChanges.mockClear();
+    editor.api.gitLineChanges.mockResolvedValue([ADDED]);
+
+    editor.type("more ");
+    await editor.workspace.saveAll();
+
+    await vi.waitFor(() => {
+      expect([...markedLines(editor.view.state)]).toEqual([[1, "added"]]);
+    });
+    expect(editor.api.gitLineChanges).toHaveBeenCalledWith(PATH);
+  });
+
+  it("requests line changes when the repository changes", async () => {
+    const editor = await openWorkspace();
+    await vi.waitFor(() => {
+      expect(editor.api.gitLineChanges).toHaveBeenCalled();
+    });
+    editor.api.gitLineChanges.mockClear();
+
+    editor.notifyGitChanged();
+
+    await vi.waitFor(() => {
+      expect(editor.api.gitLineChanges).toHaveBeenCalledWith(PATH);
+    });
+  });
+
+  it("ignores a stale response after switching tabs", async () => {
+    const editor = await openWorkspace();
+    await vi.waitFor(() => {
+      expect(editor.api.gitLineChanges).toHaveBeenCalled();
+    });
+    const slow = deferred<readonly GitLineChange[]>();
+    editor.api.gitLineChanges.mockReturnValueOnce(slow.promise);
+    editor.notifyGitChanged();
+    await editor.workspace.openFile("other.tex", "permanent");
+    await vi.waitFor(() => {
+      expect(editor.api.gitLineChanges).toHaveBeenLastCalledWith("other.tex");
+    });
+
+    slow.resolve([ADDED]);
+    await slow.promise;
+    await Promise.resolve();
+
+    expect(markedLines(editor.view.state).size).toBe(0);
+  });
+
+  it("clears markers and stops requesting after a rejection", async () => {
+    const editor = await openWorkspace();
+    editor.api.gitLineChanges.mockResolvedValue([ADDED]);
+    editor.notifyGitChanged();
+    await vi.waitFor(() => {
+      expect(markedLines(editor.view.state).size).toBe(1);
+    });
+    editor.api.gitLineChanges.mockRejectedValue(new Error("boom"));
+    editor.notifyGitChanged();
+    await vi.waitFor(() => {
+      expect(markedLines(editor.view.state).size).toBe(0);
+    });
+    editor.api.gitLineChanges.mockClear();
+
+    await editor.workspace.openFile("other.tex", "permanent");
+    await Promise.resolve();
+
+    expect(editor.api.gitLineChanges).not.toHaveBeenCalled();
+  });
+
+  it("does not request line changes when the project is not a repository", async () => {
+    const editor = await openWorkspace({ repo: false });
+    await vi.waitFor(() => {
+      expect(editor.api.gitState).toHaveBeenCalled();
+    });
+    await editor.workspace.openFile("other.tex", "permanent");
+    await editor.workspace.openFile(PATH, "permanent");
+    await Promise.resolve();
+
+    expect(editor.api.gitLineChanges).not.toHaveBeenCalled();
   });
 });

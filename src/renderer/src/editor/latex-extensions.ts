@@ -24,6 +24,7 @@ import { tags } from "@lezer/highlight";
 import { editorFindExtension } from "../find/editor-find";
 import { latexCompletionSource, type IndexGetter } from "./completions";
 import { EDITOR_FONT_FAMILY } from "./font";
+import { gitGutter } from "./git-gutter";
 import { vimCompartment, vimExtension } from "./vim";
 
 export const externalReload = Annotation.define<boolean>();
@@ -111,6 +112,7 @@ export function latexExtensions(
   return [
     vimCompartment.of(vimExtension(vimMode)),
     lineNumbers(),
+    gitGutter(),
     lintGutter(),
     highlightActiveLineGutter(),
     highlightSpecialChars(),

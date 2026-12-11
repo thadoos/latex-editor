@@ -3641,3 +3641,32 @@ input {
 .app[data-interface="flat"] .diff-view__header {
   border-bottom: none;
 }
+
+.cm-git-gutter {
+  width: 8px;
+}
+
+.cm-git-gutter .cm-gutterElement {
+  position: relative;
+  width: 8px;
+  box-sizing: border-box;
+}
+
+.cm-git-gutter .cm-git-added {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--success) 55%, transparent);
+}
+
+.cm-git-gutter .cm-git-modified {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.cm-git-gutter .cm-git-deleted::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-style: solid;
+  border-width: 3px 0 3px 5px;
+  border-color: transparent transparent transparent
+    color-mix(in srgb, var(--danger) 55%, transparent);
+}

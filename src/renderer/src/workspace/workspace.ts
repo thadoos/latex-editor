@@ -16,9 +16,15 @@ import type {
   TextSearchResults,
 } from "../../../shared/api";
 import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
-import { encodeDiffKey, isDiffKey, type GitDiffTarget } from "../../../shared/git";
+import {
+  encodeDiffKey,
+  isDiffKey,
+  type GitDiffTarget,
+  type GitLineChange,
+} from "../../../shared/git";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
+import { applyGitLineChanges } from "../editor/git-gutter";
 import { createLatexState, externalReload, type EditorHooks } from "../editor/latex-extensions";
 import { defineVimCommands, vimCompartment, vimCursorSelection, vimExtension } from "../editor/vim";
 import {
@@ -148,6 +154,8 @@ export class Workspace {
   #view: EditorView | null = null;
   #opening: Promise<unknown> = Promise.resolve();
   #compileOnSave = true;
+  #gitMarkersRequest = 0;
+  #gitRepo: boolean | null = null;
 
   constructor(private readonly api: LatexAppApi) {
     this.#saver = new DebouncedSaver(AUTOSAVE_DELAY_MS, (path) => this.#save(path));
@@ -190,6 +198,12 @@ export class Workspace {
         return;
       }
       void this.#handleExternalChange(path);
+    });
+    api.onGitChanged(() => {
+      if (this.#gitRepo === false) {
+        this.#gitRepo = null;
+      }
+      void this.#refreshGitMarkers();
     });
     api.onSourcesChanged(() => {
       this.#scheduleIndexRefresh();
@@ -242,6 +256,7 @@ export class Workspace {
   attachView(view: EditorView | null): void {
     this.#view = view;
     this.#syncView();
+    void this.#refreshGitMarkers();
   }
 
   async openProject(root?: string): Promise<void> {
@@ -362,6 +377,7 @@ export class Workspace {
     const saved = this.#snapshot.settings?.projectLayouts[project.root];
     this.#states.clear();
     this.#savedText.clear();
+    this.#gitRepo = null;
     this.#update({
       project,
       tree: project.tree,
@@ -473,6 +489,7 @@ export class Workspace {
     this.#update({ ...openTab(tabs, path, mode), activePath: path });
     this.#announceActive(path);
     this.#syncView();
+    void this.#refreshGitMarkers();
   }
 
   pinTab(path: string): void {
@@ -556,6 +573,7 @@ export class Workspace {
     this.#update({ ...tabs, activePath });
     this.#announceActive(activePath);
     this.#syncView();
+    void this.#refreshGitMarkers();
   }
 
   async revealLine(
@@ -822,6 +840,9 @@ export class Workspace {
     }
     this.#savedText.set(path, text);
     this.#scheduleIndexRefresh();
+    if (path === this.#snapshot.activePath) {
+      void this.#refreshGitMarkers();
+    }
     const current = this.#states.get(path)?.doc.toString();
     this.#setDirty(path, current !== text);
     if (this.#compileOnSave) {
@@ -954,6 +975,44 @@ export class Workspace {
         tabSwitcher: next,
         dialog: shown && next === null ? null : dialog,
       };
+    }
+  }
+
+  async #refreshGitMarkers(): Promise<void> {
+    const request = ++this.#gitMarkersRequest;
+    const { project, activePath: path } = this.#snapshot;
+    if (project === null || path === null || !usesTextEditor(path) || this.#gitRepo === false) {
+      return;
+    }
+    const changes = await this.#loadLineChanges(project, path);
+    const current = this.#snapshot;
+    if (
+      request !== this.#gitMarkersRequest ||
+      current.project !== project ||
+      current.activePath !== path
+    ) {
+      return;
+    }
+    if (this.#view !== null) {
+      applyGitLineChanges(this.#view, changes);
+    }
+  }
+
+  async #loadLineChanges(project: ProjectInfo, path: string): Promise<readonly GitLineChange[]> {
+    try {
+      if (this.#gitRepo === null) {
+        const state = await this.api.gitState();
+        if (this.#snapshot.project !== project) {
+          return [];
+        }
+        this.#gitRepo = state.kind === "repo";
+      }
+      return this.#gitRepo ? await this.api.gitLineChanges(path) : [];
+    } catch {
+      if (this.#snapshot.project === project) {
+        this.#gitRepo = false;
+      }
+      return [];
     }
   }
 
