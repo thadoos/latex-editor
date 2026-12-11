@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canFetch, canSync, syncLabel } from "./sync-format";
+import { canFetch, canSync, syncBadge, syncLabel, syncTitle } from "./sync-format";
 
 describe("syncLabel", () => {
   it("is empty without an upstream and nothing to push", () => {
@@ -24,6 +24,44 @@ describe("syncLabel", () => {
 
   it("shows behind before ahead", () => {
     expect(syncLabel({ ahead: 1, behind: 2, upstream: "origin/main" })).toBe("2↓ 1↑");
+  });
+});
+
+describe("syncBadge", () => {
+  it("hides the label when synced", () => {
+    expect(syncBadge({ ahead: 0, behind: 0, upstream: "origin/main" }, true)).toBe("");
+  });
+
+  it("shows counts when out of sync", () => {
+    expect(syncBadge({ ahead: 1, behind: 2, upstream: "origin/main" }, true)).toBe("2↓ 1↑");
+  });
+
+  it("offers publish for an unpublished branch when a remote exists", () => {
+    expect(syncBadge({ ahead: 0, behind: 0, upstream: null }, true)).toBe("Publish");
+    expect(syncBadge({ ahead: 2, behind: 0, upstream: null }, false)).toBe("Publish");
+  });
+
+  it("is empty for an unpublished branch that cannot publish", () => {
+    expect(syncBadge({ ahead: 0, behind: 0, upstream: null }, false)).toBe("");
+  });
+});
+
+describe("syncTitle", () => {
+  const counts = { ahead: 1, behind: 2, upstream: "origin/main" };
+
+  it("describes pull and push counts", () => {
+    expect(syncTitle(counts, null)).toBe("Sync: pull 2, push 1");
+    expect(syncTitle({ ...counts, ahead: 0 }, null)).toBe("Sync: pull 2");
+    expect(syncTitle({ ...counts, behind: 0 }, null)).toBe("Sync: push 1");
+  });
+
+  it("reports up to date and publish", () => {
+    expect(syncTitle({ ...counts, ahead: 0, behind: 0 }, null)).toBe("Sync: up to date");
+    expect(syncTitle({ ahead: 0, behind: 0, upstream: null }, null)).toBe("Sync: publish branch");
+  });
+
+  it("carries the blocking reason", () => {
+    expect(syncTitle(counts, "Switch to a branch first")).toBe("Sync: Switch to a branch first");
   });
 });
 

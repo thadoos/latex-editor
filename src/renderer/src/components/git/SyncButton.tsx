@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { useGit, useGitSnapshot } from "../../git/git-context";
 import { FloatingMenu } from "./FloatingMenu";
 import { GitIcon, type GitIconName } from "./GitIcons";
-import { canFetch, canSync, syncLabel, type SyncAvailability } from "./sync-format";
+import { canFetch, canSync, syncBadge, syncTitle, type SyncAvailability } from "./sync-format";
 
 interface SyncButtonProps {
   readonly branch: string | null;
@@ -24,16 +24,14 @@ export function SyncButton({ branch, hasCommits, upstream, ahead, behind }: Sync
   const git = useGit();
   const { syncing, remotes } = useGitSnapshot();
   const [menuOpen, setMenuOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const busy = syncing !== null;
   const remoteCount = remotes.length;
   const sync = canSync({ branch, hasCommits, remoteCount, syncing: busy });
   const fetch = canFetch({ remoteCount, syncing: busy });
-  const counts = syncLabel({ ahead, behind, upstream });
-  const label = counts !== "" ? counts : remoteCount > 0 ? "Publish" : "Sync";
-  const title =
-    sync.reason ??
-    (upstream === null ? "Publish this branch to the remote" : `Pull, then push (${upstream})`);
+  const counts = { ahead, behind, upstream };
+  const badge = syncBadge(counts, remoteCount > 0 && hasCommits);
+  const title = busy ? "Syncing..." : syncTitle(counts, sync.reason);
 
   const actions: readonly MenuAction[] = [
     {
@@ -58,7 +56,16 @@ export function SyncButton({ branch, hasCommits, upstream, ahead, behind }: Sync
       run: () => void git.push(),
     },
   ];
-  const firstEnabled = actions.find((action) => action.availability.enabled)?.id;
+  const refreshAction: MenuAction = {
+    id: "refresh",
+    label: "Refresh",
+    icon: "refresh",
+    availability: { enabled: true, reason: null },
+    run: () => void git.refresh(),
+  };
+  const firstEnabled = [...actions, refreshAction].find(
+    (action) => action.availability.enabled,
+  )?.id;
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -70,12 +77,31 @@ export function SyncButton({ branch, hasCommits, upstream, ahead, behind }: Sync
     items[(current + step + items.length) % items.length]?.focus();
   };
 
+  const renderItem = (action: MenuAction) => (
+    <button
+      key={action.id}
+      type="button"
+      role="menuitem"
+      className="menu__item scm-menu-item"
+      disabled={!action.availability.enabled}
+      title={action.availability.reason ?? action.label}
+      autoFocus={action.id === firstEnabled}
+      onClick={() => {
+        setMenuOpen(false);
+        action.run();
+      }}
+    >
+      <GitIcon name={action.icon} />
+      <span>{action.label}</span>
+    </button>
+  );
+
   return (
-    <div ref={rootRef} className="scm-sync">
+    <div className="scm-actions">
       <button
         type="button"
-        className={`button scm-sync__main ${busy ? "scm-sync__main--busy" : ""}`}
-        aria-label={`Sync: ${label}`}
+        className="scm-icon-button scm-sync"
+        aria-label={title}
         aria-busy={busy}
         title={title}
         disabled={!sync.enabled}
@@ -84,51 +110,37 @@ export function SyncButton({ branch, hasCommits, upstream, ahead, behind }: Sync
         }}
       >
         <GitIcon name={busy ? "spinner" : "sync"} className={busy ? "scm-spin" : ""} />
-        <span className="scm-sync__label">{label}</span>
+        {badge !== "" && <span className="scm-sync__label">{badge}</span>}
       </button>
       <button
+        ref={moreRef}
         type="button"
-        className="button scm-sync__more"
-        aria-label="More sync actions"
+        className="scm-icon-button"
+        aria-label="More actions"
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        title="Fetch, pull or push"
+        title="More actions"
         onClick={() => {
           setMenuOpen(!menuOpen);
         }}
       >
-        <GitIcon name="chevronDown" />
+        <GitIcon name="more" />
       </button>
       {menuOpen && (
         <FloatingMenu
-          anchorRef={rootRef}
+          anchorRef={moreRef}
           align="end"
           width={170}
-          label="Sync actions"
+          label="Source control actions"
           role="menu"
           onClose={() => {
             setMenuOpen(false);
           }}
           onKeyDown={onMenuKeyDown}
         >
-          {actions.map((action) => (
-            <button
-              key={action.id}
-              type="button"
-              role="menuitem"
-              className="menu__item scm-menu-item"
-              disabled={!action.availability.enabled}
-              title={action.availability.reason ?? action.label}
-              autoFocus={action.id === firstEnabled}
-              onClick={() => {
-                setMenuOpen(false);
-                action.run();
-              }}
-            >
-              <GitIcon name={action.icon} />
-              <span>{action.label}</span>
-            </button>
-          ))}
+          {actions.map(renderItem)}
+          <div className="menu__separator" role="separator" />
+          {renderItem(refreshAction)}
         </FloatingMenu>
       )}
     </div>

@@ -1,6 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitBranches, GitCommit, GitRemote, GitState } from "../../../shared/git";
-import { GitStore, HISTORY_PAGE_SIZE, type GitApi } from "./git-store";
+import {
+  DRAFT_WRITE_DELAY_MS,
+  GitStore,
+  HISTORY_PAGE_SIZE,
+  type DraftStorage,
+  type GitApi,
+} from "./git-store";
 
 const REPO: GitState = {
   kind: "repo",
@@ -251,5 +257,104 @@ describe("GitStore", () => {
     expect(await store.addRemote("origin", "/tmp/origin.git")).toBe(true);
     expect(api.gitAddRemote).toHaveBeenCalledWith("origin", "/tmp/origin.git");
     expect(store.getSnapshot().remotes).toEqual([REMOTE]);
+  });
+});
+
+function makeStorage(initial: Record<string, string> = {}) {
+  const data = new Map(Object.entries(initial));
+  const storage: DraftStorage = {
+    get: vi.fn((key: string) => data.get(key) ?? null),
+    set: vi.fn((key: string, value: string) => {
+      data.set(key, value);
+    }),
+    remove: vi.fn((key: string) => {
+      data.delete(key);
+    }),
+  };
+  return { storage, data };
+}
+
+describe("GitStore commit draft", () => {
+  const KEY = "latexapp.commitDraft:/p";
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("initialises from storage", () => {
+    const { api } = makeApi();
+    const { storage } = makeStorage({ [KEY]: "saved" });
+    const store = new GitStore(api, { storage, key: KEY });
+    expect(store.getSnapshot().commitDraft).toBe("saved");
+  });
+
+  it("starts empty without storage", () => {
+    const { api } = makeApi();
+    const store = new GitStore(api);
+    store.setCommitDraft("x");
+    expect(store.getSnapshot().commitDraft).toBe("x");
+  });
+
+  it("persists after the debounce", () => {
+    vi.useFakeTimers();
+    const { api } = makeApi();
+    const { storage, data } = makeStorage();
+    const store = new GitStore(api, { storage, key: KEY });
+    store.setCommitDraft("a");
+    store.setCommitDraft("ab");
+    expect(store.getSnapshot().commitDraft).toBe("ab");
+    expect(storage.set).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(DRAFT_WRITE_DELAY_MS);
+    expect(storage.set).toHaveBeenCalledTimes(1);
+    expect(data.get(KEY)).toBe("ab");
+  });
+
+  it("flushes pending writes on dispose", () => {
+    vi.useFakeTimers();
+    const { api } = makeApi();
+    const { storage, data } = makeStorage();
+    const store = new GitStore(api, { storage, key: KEY });
+    store.setCommitDraft("pending");
+    store.dispose();
+    expect(data.get(KEY)).toBe("pending");
+    vi.advanceTimersByTime(DRAFT_WRITE_DELAY_MS * 2);
+    expect(storage.set).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears state and storage after a successful commit", async () => {
+    const { api } = makeApi();
+    const { storage, data } = makeStorage({ [KEY]: "msg" });
+    const store = new GitStore(api, { storage, key: KEY });
+    expect(await store.commit("msg")).toBe(true);
+    expect(store.getSnapshot().commitDraft).toBe("");
+    expect(data.has(KEY)).toBe(false);
+  });
+
+  it("keeps the draft after a failed commit and flushes it first", async () => {
+    vi.useFakeTimers();
+    const { api } = makeApi({
+      gitCommit: vi.fn(() => Promise.resolve({ ok: false as const, message: "no identity" })),
+    });
+    const { storage, data } = makeStorage();
+    const store = new GitStore(api, { storage, key: KEY });
+    store.setCommitDraft("keep me");
+    expect(await store.commit("keep me")).toBe(false);
+    expect(store.getSnapshot().commitDraft).toBe("keep me");
+    expect(data.get(KEY)).toBe("keep me");
+  });
+
+  it("ignores storage exceptions", async () => {
+    vi.useFakeTimers();
+    const { api } = makeApi();
+    const boom = (): never => {
+      throw new Error("denied");
+    };
+    const storage: DraftStorage = { get: boom, set: boom, remove: boom };
+    const store = new GitStore(api, { storage, key: KEY });
+    expect(store.getSnapshot().commitDraft).toBe("");
+    store.setCommitDraft("x");
+    expect(() => vi.advanceTimersByTime(DRAFT_WRITE_DELAY_MS)).not.toThrow();
+    expect(await store.commit("x")).toBe(true);
+    expect(store.getSnapshot().commitDraft).toBe("");
   });
 });

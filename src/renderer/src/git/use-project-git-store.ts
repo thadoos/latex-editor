@@ -1,5 +1,17 @@
 import { useEffect, useState } from "react";
-import { GitStore } from "./git-store";
+import { GitStore, type DraftStorage } from "./git-store";
+
+const DRAFT_KEY_PREFIX = "latexapp.commitDraft:";
+
+const localDraftStorage: DraftStorage = {
+  get: (key) => window.localStorage.getItem(key),
+  set: (key, value) => {
+    window.localStorage.setItem(key, value);
+  },
+  remove: (key) => {
+    window.localStorage.removeItem(key);
+  },
+};
 
 interface Entry {
   readonly root: string;
@@ -13,7 +25,10 @@ export function useProjectGitStore(root: string | null): GitStore | null {
     if (root === null) {
       return;
     }
-    const store = new GitStore(window.latexApp);
+    const store = new GitStore(window.latexApp, {
+      storage: localDraftStorage,
+      key: `${DRAFT_KEY_PREFIX}${root}`,
+    });
     const onFocus = () => {
       void store.refresh();
     };

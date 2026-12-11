@@ -50,7 +50,21 @@ export interface GitStoreSnapshot {
   readonly branches: GitBranches | null;
   readonly remotes: readonly GitRemote[];
   readonly syncing: GitSyncOperation | null;
+  readonly commitDraft: string;
 }
+
+export interface DraftStorage {
+  readonly get: (key: string) => string | null;
+  readonly set: (key: string, value: string) => void;
+  readonly remove: (key: string) => void;
+}
+
+export interface DraftBinding {
+  readonly storage: DraftStorage;
+  readonly key: string;
+}
+
+export const DRAFT_WRITE_DELAY_MS = 300;
 
 export const HISTORY_PAGE_SIZE = 100;
 
@@ -73,13 +87,19 @@ export class GitStore {
     branches: null,
     remotes: [],
     syncing: null,
+    commitDraft: "",
   };
   readonly #listeners = new Set<() => void>();
   readonly #unsubscribe: () => void;
   #historyRequest = 0;
   #commitFilesRequest = 0;
+  #draftTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private readonly api: GitApi) {
+  constructor(
+    private readonly api: GitApi,
+    private readonly drafts: DraftBinding | null = null,
+  ) {
+    this.#snapshot = { ...this.#snapshot, commitDraft: this.#readDraft() };
     this.#unsubscribe = api.onGitChanged(() => {
       void this.#handleExternalChange();
     });
@@ -93,6 +113,7 @@ export class GitStore {
   readonly getSnapshot = (): GitStoreSnapshot => this.#snapshot;
 
   dispose(): void {
+    this.#flushDraft();
     this.#unsubscribe();
     this.#listeners.clear();
   }
@@ -130,8 +151,21 @@ export class GitStore {
     return this.#act(() => this.api.gitInit());
   }
 
+  setCommitDraft(text: string): void {
+    if (text === this.#snapshot.commitDraft) return;
+    this.#set({ commitDraft: text });
+    if (this.drafts === null) return;
+    this.#cancelDraftTimer();
+    this.#draftTimer = setTimeout(() => {
+      this.#draftTimer = null;
+      this.#writeDraft();
+    }, DRAFT_WRITE_DELAY_MS);
+  }
+
   async commit(message: string): Promise<boolean> {
+    this.#flushDraft();
     const ok = await this.#act(() => this.api.gitCommit(message));
+    if (ok) this.#clearDraft();
     if (ok && (this.#snapshot.segment === "history" || this.#snapshot.commits.length > 0)) {
       await this.loadHistory(true);
     }
@@ -245,6 +279,47 @@ export class GitStore {
 
   dismissError(): void {
     this.#set({ error: null });
+  }
+
+  #readDraft(): string {
+    if (this.drafts === null) return "";
+    try {
+      return this.drafts.storage.get(this.drafts.key) ?? "";
+    } catch {
+      return "";
+    }
+  }
+
+  #writeDraft(): void {
+    if (this.drafts === null) return;
+    const text = this.#snapshot.commitDraft;
+    try {
+      if (text === "") {
+        this.drafts.storage.remove(this.drafts.key);
+      } else {
+        this.drafts.storage.set(this.drafts.key, text);
+      }
+    } catch {
+      return;
+    }
+  }
+
+  #flushDraft(): void {
+    if (this.#draftTimer === null) return;
+    this.#cancelDraftTimer();
+    this.#writeDraft();
+  }
+
+  #cancelDraftTimer(): void {
+    if (this.#draftTimer === null) return;
+    clearTimeout(this.#draftTimer);
+    this.#draftTimer = null;
+  }
+
+  #clearDraft(): void {
+    this.#cancelDraftTimer();
+    this.#set({ commitDraft: "" });
+    this.#writeDraft();
   }
 
   async #handleExternalChange(): Promise<void> {

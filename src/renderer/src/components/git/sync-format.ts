@@ -36,6 +36,22 @@ export function syncLabel({ ahead, behind, upstream }: SyncCounts): string {
   return parts.join(" ");
 }
 
+export function syncBadge(counts: SyncCounts, publishable: boolean): string {
+  const label = syncLabel(counts);
+  if (label === "Synced") return "";
+  if (label === "" && counts.upstream === null && publishable) return "Publish";
+  return label;
+}
+
+export function syncTitle(counts: SyncCounts, reason: string | null): string {
+  if (reason !== null) return `Sync: ${reason}`;
+  if (counts.upstream === null) return "Sync: publish branch";
+  const parts: string[] = [];
+  if (counts.behind > 0) parts.push(`pull ${String(counts.behind)}`);
+  if (counts.ahead > 0) parts.push(`push ${String(counts.ahead)}`);
+  return parts.length > 0 ? `Sync: ${parts.join(", ")}` : "Sync: up to date";
+}
+
 export function canSync({
   branch,
   hasCommits,

@@ -105,17 +105,6 @@ export function SourceControlView() {
           ahead={status.ahead}
           behind={status.behind}
         />
-        <button
-          type="button"
-          className="tree__action"
-          aria-label="Refresh"
-          title="Refresh"
-          onClick={() => {
-            void git.refresh();
-          }}
-        >
-          <GitIcon name="refresh" />
-        </button>
       </div>
       <div className="scm-switch">
         <Segmented
@@ -132,7 +121,7 @@ export function SourceControlView() {
         <HistoryView />
       ) : (
         <>
-          <CommitBox stagedCount={status.staged.length} busy={busy} />
+          <CommitBox staged={status.staged} />
           {clean && (
             <GitEmptyState
               icon="check"
