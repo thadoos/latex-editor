@@ -2805,21 +2805,21 @@ input {
 
 .scm-badge--modified,
 .scm-badge--typechange {
-  color: var(--warning);
+  color: color-mix(in srgb, var(--warning) 60%, var(--text));
 }
 
 .scm-badge--added {
-  color: var(--success);
+  color: color-mix(in srgb, var(--success) 60%, var(--text));
 }
 
 .scm-badge--deleted,
 .scm-badge--conflicted {
-  color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 60%, var(--text));
 }
 
 .scm-badge--renamed,
 .scm-badge--untracked {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 60%, var(--text));
 }
 
 .scm-empty {
@@ -3062,27 +3062,27 @@ input {
 }
 
 .graph__lane--0 {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
 .graph__lane--1 {
-  color: var(--success);
+  color: color-mix(in srgb, var(--success) 55%, transparent);
 }
 
 .graph__lane--2 {
-  color: var(--syn-keyword);
+  color: color-mix(in srgb, var(--syn-keyword) 55%, transparent);
 }
 
 .graph__lane--3 {
-  color: var(--warning);
+  color: color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, var(--success)) 55%, transparent);
 }
 
 .graph__lane--4 {
-  color: var(--danger);
+  color: color-mix(in srgb, var(--text) 40%, transparent);
 }
 
 .graph__lane--5 {
-  color: var(--muted);
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
 }
 
 .ref-chip {
@@ -3093,28 +3093,28 @@ input {
   padding: 1px 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--hover);
-  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  color: color-mix(in srgb, var(--muted) 55%, var(--text));
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ref-chip--head {
-  background: var(--selected);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  color: color-mix(in srgb, var(--accent) 45%, var(--text));
 }
 
 .ref-chip--tag {
-  background: color-mix(in srgb, var(--warning) 16%, transparent);
-  color: var(--warning);
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  color: color-mix(in srgb, var(--muted) 55%, var(--text));
 }
 
 .ref-chip--branch {
-  background: color-mix(in srgb, var(--success) 15%, transparent);
-  color: var(--success);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  color: color-mix(in srgb, var(--success) 45%, var(--text));
 }
 
 .scm-detail {

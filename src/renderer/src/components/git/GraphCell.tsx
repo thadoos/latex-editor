@@ -5,7 +5,7 @@ export const ROW_HEIGHT = 48;
 export const MAX_LANES = 6;
 const PALETTE_SIZE = 6;
 const CENTER = ROW_HEIGHT / 2;
-const DOT_RADIUS = 4.5;
+const DOT_RADIUS = 4;
 const HEAD_HALO_RADIUS = 9;
 export const GRAPH_INSET = 8;
 
@@ -82,7 +82,7 @@ export function GraphCell({ row, laneCount, head }: GraphCellProps) {
           d={segment.path}
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.5"
         />
       ))}
       {head && (
@@ -92,7 +92,7 @@ export function GraphCell({ row, laneCount, head }: GraphCellProps) {
           cy={CENTER}
           r={HEAD_HALO_RADIUS}
           fill="currentColor"
-          fillOpacity="0.22"
+          fillOpacity="0.17"
         />
       )}
       <circle
@@ -124,7 +124,7 @@ export function GraphContinuation({ row, laneCount }: GraphContinuationProps) {
           y1="0"
           y2="100%"
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.5"
         />
       ))}
     </svg>
