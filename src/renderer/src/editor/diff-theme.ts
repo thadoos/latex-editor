@@ -20,22 +20,22 @@ const diffTheme = EditorView.theme({
   "&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine": {
     backgroundColor: tint("--success", LINE_ALPHA),
   },
-  "&light.cm-merge-a .cm-changedText, &light .cm-deletedChunk .cm-deletedText": {
+  "&.cm-merge-a .cm-changedText, & .cm-deletedChunk .cm-deletedText": {
     background: tint("--danger", TEXT_ALPHA),
     borderRadius: "2px",
   },
-  "&light.cm-merge-b .cm-changedText": {
+  "&.cm-merge-b .cm-changedText": {
     background: tint("--success", TEXT_ALPHA),
     borderRadius: "2px",
   },
-  "&light.cm-merge-b .cm-deletedText": {
+  "&.cm-merge-b .cm-deletedText": {
     background: tint("--danger", TEXT_ALPHA),
     borderRadius: "2px",
   },
-  "&light.cm-merge-a .cm-changedLineGutter, &light .cm-deletedLineGutter": {
+  "&.cm-merge-a .cm-changedLineGutter, & .cm-deletedLineGutter": {
     background: "var(--danger)",
   },
-  "&light.cm-merge-b .cm-changedLineGutter": { background: "var(--success)" },
+  "&.cm-merge-b .cm-changedLineGutter": { background: "var(--success)" },
   ".cm-changeGutter": { width: "3px", paddingLeft: "0" },
   ".cm-deletedChunk": { paddingLeft: "6px" },
   ".cm-collapsedLines": {
@@ -44,7 +44,7 @@ const diffTheme = EditorView.theme({
     fontSize: "12px",
     padding: "3px 10px",
   },
-  "&light .cm-collapsedLines": { background: "var(--hover)" },
+  "& .cm-collapsedLines": { background: "var(--hover)" },
   ".cm-mergeViewEditors": { gap: "1px" },
 });
 
