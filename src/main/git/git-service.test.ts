@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { makeProject } from "../test-support";
 import { watchGitMetadata } from "./git-watcher";
 import { GitService } from "./git-service";
@@ -9,6 +9,15 @@ import { GitRepository } from "./repository";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function drainEvents(onChange: Mock): Promise<void> {
+  let previous = -1;
+  while (onChange.mock.calls.length !== previous) {
+    previous = onChange.mock.calls.length;
+    await sleep(150);
+  }
+  onChange.mockClear();
 }
 
 async function makeService(notify: () => void, debounceMs = 20) {
@@ -79,7 +88,7 @@ describe("watchGitMetadata", () => {
     execFileSync("git", ["init", "-q"], { cwd: root });
     const onChange = vi.fn();
     const watcher = watchGitMetadata(root, onChange, 30);
-    await sleep(100);
+    await drainEvents(onChange);
     await mkdir(join(root, ".git", "objects", "zz"), { recursive: true });
     await writeFile(join(root, ".git", "objects", "zz", "blob"), "x");
     await writeFile(join(root, ".git", "index.lock"), "x");
