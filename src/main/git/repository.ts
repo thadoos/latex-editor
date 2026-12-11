@@ -1,0 +1,314 @@
+import { readFile, stat } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
+import type {
+  GitActionResult,
+  GitCommit,
+  GitCommitFile,
+  GitDiffSides,
+  GitDiffTarget,
+  GitState,
+} from "../../shared/git";
+import { parseLog, parseNameStatus, parseStatusV2 } from "./parse";
+import { runGit, type RunGitResult } from "./run-git";
+
+export interface GitLogRequest {
+  readonly skip: number;
+  readonly limit: number;
+  readonly path: string | null;
+}
+
+type Blob = { readonly kind: "text"; readonly data: Buffer } | { readonly kind: "large" };
+
+const MAX_DIFF_BYTES = 2 * 1024 * 1024;
+const LOG_FORMAT = "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e";
+const HASH_PATTERN = /^[0-9a-fA-F]{4,64}$/;
+const IDENTITY_MARKERS = [
+  "Please tell me who you are",
+  "unable to auto-detect email",
+  "auto-detection is disabled",
+  "Author identity unknown",
+];
+const IDENTITY_MESSAGE = [
+  "Git needs your name and email to commit. Run these in a terminal, then try again:",
+  'git config --global user.name "Your Name"',
+  'git config --global user.email "you@example.com"',
+].join("\n");
+
+const EMPTY_SIDES: GitDiffSides = { original: "", modified: "", binary: false, tooLarge: false };
+
+function isMissingGit(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+function failure(error: unknown): GitActionResult {
+  return { ok: false, message: error instanceof Error ? error.message : String(error) };
+}
+
+function outputText(result: RunGitResult): string {
+  return result.stderr.trim() || result.stdout.toString("utf8").trim();
+}
+
+export class GitRepository {
+  readonly #root: string;
+  #tail: Promise<void> = Promise.resolve();
+
+  private constructor(root: string) {
+    this.#root = root;
+  }
+
+  static open(root: string): Promise<GitRepository> {
+    return Promise.resolve(new GitRepository(root));
+  }
+
+  state(): Promise<GitState> {
+    return this.#enqueue(() => this.#readState());
+  }
+
+  init(): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#action(["init", "-q"]));
+  }
+
+  stage(paths: readonly string[]): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#pathAction(["add"], paths));
+  }
+
+  stageAll(): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#pathAction(["add", "-A"], ["."]));
+  }
+
+  unstage(paths: readonly string[]): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#unstage(paths));
+  }
+
+  unstageAll(): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#unstage(["."]));
+  }
+
+  discard(paths: readonly string[]): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#discard(paths));
+  }
+
+  commit(message: string): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#commit(message));
+  }
+
+  log(request: GitLogRequest): Promise<GitCommit[]> {
+    return this.#enqueue(() => this.#log(request));
+  }
+
+  commitFiles(hash: string): Promise<GitCommitFile[]> {
+    return this.#enqueue(() => this.#commitFiles(hash));
+  }
+
+  diffSides(target: GitDiffTarget): Promise<GitDiffSides> {
+    return this.#enqueue(() => this.#diffSides(target));
+  }
+
+  #enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.#tail.then(task, task);
+    this.#tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  #git(args: readonly string[], options: { input?: string; readOnly?: boolean } = {}) {
+    return runGit({
+      cwd: this.#root,
+      args: ["--literal-pathspecs", ...args],
+      readOnly: options.readOnly ?? false,
+      ...(options.input === undefined ? {} : { input: options.input }),
+    });
+  }
+
+  async #action(args: readonly string[]): Promise<GitActionResult> {
+    try {
+      const result = await this.#git(args);
+      if (result.exitCode === 0) return { ok: true };
+      return { ok: false, message: outputText(result) || "Git command failed" };
+    } catch (error) {
+      return isMissingGit(error) ? { ok: false, message: "Git is not installed" } : failure(error);
+    }
+  }
+
+  async #pathAction(args: readonly string[], paths: readonly string[]): Promise<GitActionResult> {
+    if (paths.length === 0) return { ok: true };
+    return this.#action([...args, "--", ...paths]);
+  }
+
+  async #hasCommits(): Promise<boolean> {
+    const result = await this.#git(["rev-parse", "--verify", "-q", "HEAD"], { readOnly: true });
+    return result.exitCode === 0;
+  }
+
+  async #prefix(): Promise<string> {
+    const result = await this.#git(["rev-parse", "--show-prefix"], { readOnly: true });
+    return result.exitCode === 0 ? result.stdout.toString("utf8").replace(/\r?\n$/, "") : "";
+  }
+
+  async #readState(): Promise<GitState> {
+    try {
+      const top = await this.#git(["rev-parse", "--show-toplevel"], { readOnly: true });
+      if (top.exitCode !== 0) return { kind: "no-repo" };
+      const prefix = await this.#prefix();
+      const result = await this.#git(
+        ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"],
+        { readOnly: true },
+      );
+      if (result.exitCode !== 0) return { kind: "no-repo" };
+      const parsed = parseStatusV2(result.stdout.toString("utf8"), prefix);
+      return { kind: "repo", status: parsed };
+    } catch (error) {
+      if (isMissingGit(error)) return { kind: "git-missing" };
+      throw error;
+    }
+  }
+
+  async #unstage(paths: readonly string[]): Promise<GitActionResult> {
+    if (paths.length === 0) return { ok: true };
+    try {
+      if (await this.#hasCommits()) {
+        return await this.#action(["restore", "--staged", "--", ...paths]);
+      }
+      return await this.#action(["rm", "--cached", "-r", "-f", "-q", "--", ...paths]);
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async #discard(paths: readonly string[]): Promise<GitActionResult> {
+    if (paths.length === 0) return { ok: true };
+    try {
+      const listed = await this.#git(["ls-files", "-z", "--", ...paths], { readOnly: true });
+      const tracked = new Set(listed.stdout.toString("utf8").split("\0").filter(Boolean));
+      const trackedPaths = paths.filter((path) => tracked.has(path));
+      const untrackedPaths = paths.filter((path) => !tracked.has(path));
+      if (trackedPaths.length > 0) {
+        const restored = await this.#action(["restore", "--worktree", "--", ...trackedPaths]);
+        if (!restored.ok) return restored;
+      }
+      if (untrackedPaths.length > 0) {
+        return await this.#action(["clean", "-f", "-q", "--", ...untrackedPaths]);
+      }
+      return { ok: true };
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async #commit(message: string): Promise<GitActionResult> {
+    if (message.trim() === "") return { ok: false, message: "Enter a commit message" };
+    try {
+      const staged = await this.#git(["diff", "--cached", "--quiet"], { readOnly: true });
+      if (staged.exitCode === 0) return { ok: false, message: "Nothing staged to commit" };
+      const result = await this.#git(["commit", "-F", "-"], { input: message });
+      if (result.exitCode === 0) return { ok: true };
+      const text = outputText(result);
+      if (IDENTITY_MARKERS.some((marker) => text.includes(marker))) {
+        return { ok: false, message: IDENTITY_MESSAGE };
+      }
+      return { ok: false, message: text || "Commit failed" };
+    } catch (error) {
+      return isMissingGit(error) ? { ok: false, message: "Git is not installed" } : failure(error);
+    }
+  }
+
+  async #log(request: GitLogRequest): Promise<GitCommit[]> {
+    try {
+      if (!(await this.#hasCommits())) return [];
+      const args = [
+        "log",
+        "--all",
+        "--topo-order",
+        "--no-color",
+        `--skip=${String(Math.max(0, Math.floor(request.skip)))}`,
+        `--max-count=${String(Math.max(1, Math.floor(request.limit)))}`,
+        LOG_FORMAT,
+        "--",
+        ...(request.path === null ? [] : [request.path]),
+      ];
+      const result = await this.#git(args, { readOnly: true });
+      return result.exitCode === 0 ? parseLog(result.stdout.toString("utf8")) : [];
+    } catch (error) {
+      if (isMissingGit(error)) return [];
+      throw error;
+    }
+  }
+
+  async #commitFiles(hash: string): Promise<GitCommitFile[]> {
+    if (!HASH_PATTERN.test(hash)) return [];
+    const prefix = await this.#prefix();
+    const parent = await this.#git(["rev-parse", "--verify", "-q", `${hash}^`], {
+      readOnly: true,
+    });
+    const range = parent.exitCode === 0 ? [`${hash}^`, hash] : ["--root", "--no-commit-id", hash];
+    const result = await this.#git(
+      ["diff-tree", "--name-status", "-z", "-r", "-M", ...range, "--"],
+      { readOnly: true },
+    );
+    return result.exitCode === 0 ? parseNameStatus(result.stdout.toString("utf8"), prefix) : [];
+  }
+
+  async #diffSides(target: GitDiffTarget): Promise<GitDiffSides> {
+    const originalPath = target.originalPath ?? target.path;
+    let original: Blob;
+    let modified: Blob;
+    if (target.kind === "working" && target.staged) {
+      original = (await this.#hasCommits())
+        ? await this.#gitBlob(`HEAD:./${originalPath}`)
+        : emptyBlob();
+      modified = await this.#gitBlob(`:./${target.path}`);
+    } else if (target.kind === "working") {
+      original = await this.#gitBlob(`:./${originalPath}`);
+      modified = await this.#workingBlob(target.path);
+    } else {
+      if (!HASH_PATTERN.test(target.hash)) return EMPTY_SIDES;
+      const parent = await this.#git(["rev-parse", "--verify", "-q", `${target.hash}^`], {
+        readOnly: true,
+      });
+      original =
+        parent.exitCode === 0
+          ? await this.#gitBlob(`${target.hash}^:./${originalPath}`)
+          : emptyBlob();
+      modified = await this.#gitBlob(`${target.hash}:./${target.path}`);
+    }
+    if (original.kind === "large" || modified.kind === "large") {
+      return { original: "", modified: "", binary: false, tooLarge: true };
+    }
+    if (original.data.includes(0) || modified.data.includes(0)) {
+      return { original: "", modified: "", binary: true, tooLarge: false };
+    }
+    return {
+      original: original.data.toString("utf8"),
+      modified: modified.data.toString("utf8"),
+      binary: false,
+      tooLarge: false,
+    };
+  }
+
+  async #gitBlob(spec: string): Promise<Blob> {
+    const size = await this.#git(["cat-file", "-s", spec], { readOnly: true });
+    if (size.exitCode !== 0) return emptyBlob();
+    if (Number(size.stdout.toString("utf8").trim()) > MAX_DIFF_BYTES) return { kind: "large" };
+    const content = await this.#git(["cat-file", "blob", spec], { readOnly: true });
+    return content.exitCode === 0 ? { kind: "text", data: content.stdout } : emptyBlob();
+  }
+
+  async #workingBlob(path: string): Promise<Blob> {
+    const location = relative(this.#root, join(this.#root, path));
+    if (location.startsWith("..") || isAbsolute(location)) return emptyBlob();
+    try {
+      const info = await stat(join(this.#root, path));
+      if (!info.isFile()) return emptyBlob();
+      if (info.size > MAX_DIFF_BYTES) return { kind: "large" };
+      return { kind: "text", data: await readFile(join(this.#root, path)) };
+    } catch {
+      return emptyBlob();
+    }
+  }
+}
+
+function emptyBlob(): Blob {
+  return { kind: "text", data: Buffer.alloc(0) };
+}
