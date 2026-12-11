@@ -1,0 +1,258 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { access, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { makeProject } from "../test-support";
+import { GitRepository } from "./repository";
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}
+
+function configure(cwd: string): void {
+  git(cwd, "config", "user.name", "Test User");
+  git(cwd, "config", "user.email", "test@example.com");
+  git(cwd, "config", "commit.gpgsign", "false");
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function makeBare(): Promise<string> {
+  const bare = await makeProject({});
+  git(bare, "init", "--bare", "-q", "-b", "main");
+  return bare;
+}
+
+async function makeWork(files: Record<string, string> = { "a.tex": "one\n" }): Promise<string> {
+  const work = await makeProject(files);
+  git(work, "init", "-q", "-b", "main");
+  configure(work);
+  return work;
+}
+
+function commitAll(cwd: string, message: string): void {
+  git(cwd, "add", "-A");
+  git(cwd, "commit", "-q", "-m", message);
+}
+
+async function makeConnected() {
+  const bare = await makeBare();
+  const work = await makeWork();
+  commitAll(work, "first");
+  git(work, "remote", "add", "origin", bare);
+  git(work, "push", "-q", "-u", "origin", "main");
+  const other = await makeProject({});
+  git(other, "clone", "-q", bare, ".");
+  configure(other);
+  return { bare, work, other };
+}
+
+async function pushFromOther(other: string, file: string, content: string): Promise<void> {
+  await writeFile(join(other, file), content);
+  commitAll(other, `add ${file}`);
+  git(other, "push", "-q");
+}
+
+async function statusOf(repo: GitRepository) {
+  const state = await repo.state();
+  if (state.kind !== "repo") throw new Error(`expected repo, got ${state.kind}`);
+  return state.status;
+}
+
+describe("GitRepository network operations", () => {
+  it("fetch brings in remote commits and status shows behind", async () => {
+    const { work, other } = await makeConnected();
+    await pushFromOther(other, "b.tex", "two\n");
+    const repo = await GitRepository.open(work);
+    expect(await repo.fetch()).toEqual({ ok: true });
+    const status = await statusOf(repo);
+    expect(status.behind).toBe(1);
+    expect(status.ahead).toBe(0);
+    expect(status.upstream).toBe("origin/main");
+    expect(await exists(join(work, "b.tex"))).toBe(false);
+  });
+
+  it("pull fast-forwards", async () => {
+    const { work, other } = await makeConnected();
+    await pushFromOther(other, "b.tex", "two\n");
+    const repo = await GitRepository.open(work);
+    expect(await repo.pull()).toEqual({ ok: true });
+    expect(await readFile(join(work, "b.tex"), "utf8")).toBe("two\n");
+    expect((await statusOf(repo)).behind).toBe(0);
+  });
+
+  it("pull refuses when diverged with the mapped message", async () => {
+    const { work, other } = await makeConnected();
+    await pushFromOther(other, "b.tex", "two\n");
+    await writeFile(join(work, "c.tex"), "three\n");
+    commitAll(work, "local");
+    const repo = await GitRepository.open(work);
+    expect(await repo.pull()).toEqual({
+      ok: false,
+      message: "Can't fast-forward. Pull in a terminal to merge or rebase.",
+    });
+  });
+
+  it("push sets upstream the first time", async () => {
+    const bare = await makeBare();
+    const work = await makeWork();
+    commitAll(work, "first");
+    git(work, "remote", "add", "origin", bare);
+    const repo = await GitRepository.open(work);
+    expect((await statusOf(repo)).upstream).toBeNull();
+    expect(await repo.push()).toEqual({ ok: true });
+    const status = await statusOf(repo);
+    expect(status.upstream).toBe("origin/main");
+    expect(git(bare, "rev-parse", "main")).toBe(git(work, "rev-parse", "HEAD"));
+  });
+
+  it("push after a local commit updates the remote and ahead becomes 0", async () => {
+    const { bare, work } = await makeConnected();
+    await writeFile(join(work, "c.tex"), "three\n");
+    commitAll(work, "local");
+    const repo = await GitRepository.open(work);
+    expect((await statusOf(repo)).ahead).toBe(1);
+    expect(await repo.push()).toEqual({ ok: true });
+    expect((await statusOf(repo)).ahead).toBe(0);
+    expect(git(bare, "rev-parse", "main")).toBe(git(work, "rev-parse", "HEAD"));
+  });
+
+  it("push rejected when remote moved with the mapped message", async () => {
+    const { work, other } = await makeConnected();
+    await pushFromOther(other, "b.tex", "two\n");
+    await writeFile(join(work, "c.tex"), "three\n");
+    commitAll(work, "local");
+    const repo = await GitRepository.open(work);
+    expect(await repo.push()).toEqual({
+      ok: false,
+      message: "Push rejected: the remote has new commits. Pull first.",
+    });
+  });
+
+  it("sync pulls then pushes", async () => {
+    const { bare, work, other } = await makeConnected();
+    await pushFromOther(other, "b.tex", "two\n");
+    const repo = await GitRepository.open(work);
+    expect(await repo.sync()).toEqual({ ok: true });
+    expect(await readFile(join(work, "b.tex"), "utf8")).toBe("two\n");
+    await writeFile(join(work, "c.tex"), "three\n");
+    commitAll(work, "local");
+    expect(await repo.sync()).toEqual({ ok: true });
+    expect(git(bare, "rev-parse", "main")).toBe(git(work, "rev-parse", "HEAD"));
+  });
+
+  it("sync stops at the pull failure and does not push", async () => {
+    const { bare, work, other } = await makeConnected();
+    await pushFromOther(other, "b.tex", "two\n");
+    const remoteHead = git(bare, "rev-parse", "main");
+    await writeFile(join(work, "c.tex"), "three\n");
+    commitAll(work, "local");
+    const repo = await GitRepository.open(work);
+    const result = await repo.sync();
+    expect(result.ok).toBe(false);
+    expect(git(bare, "rev-parse", "main")).toBe(remoteHead);
+  });
+
+  it("sync without an upstream skips pull and publishes", async () => {
+    const bare = await makeBare();
+    const work = await makeWork();
+    commitAll(work, "first");
+    git(work, "remote", "add", "origin", bare);
+    const repo = await GitRepository.open(work);
+    expect(await repo.sync()).toEqual({ ok: true });
+    expect((await statusOf(repo)).upstream).toBe("origin/main");
+  });
+
+  it("no remote returns No remote configured", async () => {
+    const work = await makeWork();
+    commitAll(work, "first");
+    const repo = await GitRepository.open(work);
+    const expected = { ok: false, message: "No remote configured." };
+    expect(await repo.fetch()).toEqual(expected);
+    expect(await repo.pull()).toEqual(expected);
+    expect(await repo.push()).toEqual(expected);
+    expect(await repo.sync()).toEqual(expected);
+  });
+
+  it("unborn repo returns the first-commit message", async () => {
+    const bare = await makeBare();
+    const work = await makeWork();
+    git(work, "remote", "add", "origin", bare);
+    const repo = await GitRepository.open(work);
+    const expected = { ok: false, message: "Make a first commit before syncing." };
+    expect(await repo.pull()).toEqual(expected);
+    expect(await repo.push()).toEqual(expected);
+    expect(await repo.sync()).toEqual(expected);
+  });
+
+  it("detached HEAD returns the branch message", async () => {
+    const { work } = await makeConnected();
+    git(work, "checkout", "-q", "--detach");
+    const repo = await GitRepository.open(work);
+    const expected = { ok: false, message: "Switch to a branch first." };
+    expect(await repo.pull()).toEqual(expected);
+    expect(await repo.push()).toEqual(expected);
+    expect(await repo.sync()).toEqual(expected);
+  });
+
+  it("push without upstream and multiple remotes but no origin explains itself", async () => {
+    const work = await makeWork();
+    commitAll(work, "first");
+    git(work, "remote", "add", "one", await makeBare());
+    git(work, "remote", "add", "two", await makeBare());
+    const repo = await GitRepository.open(work);
+    expect(await repo.push()).toEqual({
+      ok: false,
+      message: "Multiple remotes and no origin; push from a terminal.",
+    });
+  });
+
+  it("push without upstream uses the only remote when it is not called origin", async () => {
+    const bare = await makeBare();
+    const work = await makeWork();
+    commitAll(work, "first");
+    git(work, "remote", "add", "backup", bare);
+    const repo = await GitRepository.open(work);
+    expect(await repo.push()).toEqual({ ok: true });
+    expect((await statusOf(repo)).upstream).toBe("backup/main");
+  });
+
+  it("a remote URL pointing at a nonexistent path gives the unreachable message", async () => {
+    const work = await makeWork();
+    commitAll(work, "first");
+    git(work, "remote", "add", "origin", join(work, "does-not-exist.git"));
+    const repo = await GitRepository.open(work);
+    expect(await repo.fetch()).toEqual({
+      ok: false,
+      message: "Could not reach the remote. Check the URL and your connection.",
+    });
+  });
+
+  it("ext:: transport is refused and no command runs", async () => {
+    const markerDir = await makeProject({});
+    const marker = join(markerDir, "pwned");
+    const payload = `ext::sh -c touch% ${marker}`;
+
+    const control = await makeWork();
+    commitAll(control, "first");
+    git(control, "remote", "add", "origin", payload);
+    spawnSync("git", ["-c", "protocol.ext.allow=always", "fetch", "origin"], { cwd: control });
+    expect(await exists(marker)).toBe(true);
+    await rm(marker);
+
+    const work = await makeWork();
+    commitAll(work, "first");
+    git(work, "remote", "add", "origin", payload);
+    const repo = await GitRepository.open(work);
+    const results = [await repo.fetch(), await repo.pull(), await repo.push(), await repo.sync()];
+    for (const result of results) expect(result.ok).toBe(false);
+    expect(await exists(marker)).toBe(false);
+  });
+});

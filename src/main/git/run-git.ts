@@ -7,15 +7,20 @@ export interface RunGitOptions {
   readonly input?: string;
   readonly readOnly?: boolean;
   readonly timeoutMs?: number;
+  readonly network?: boolean;
 }
 
 export interface RunGitResult {
   readonly exitCode: number | null;
   readonly stdout: Buffer;
   readonly stderr: string;
+  readonly timedOut: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 60_000;
+const NETWORK_TIMEOUT_MS = 120_000;
+const NETWORK_ARGS = ["-c", "protocol.ext.allow=never"];
+const ALLOWED_PROTOCOLS = "file:git:http:https:ssh";
 const STRIPPED_ENV = [
   "GIT_DIR",
   "GIT_WORK_TREE",
@@ -35,9 +40,12 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
       LC_ALL: "C",
     };
     if (options.readOnly === true) env.GIT_OPTIONAL_LOCKS = "0";
+    const network = options.network === true;
+    if (network) env.GIT_ALLOW_PROTOCOL = ALLOWED_PROTOCOLS;
+    let timedOut = false;
     let child: ChildProcessByStdio<Writable, Readable, Readable>;
     try {
-      child = spawn("git", [...BASE_ARGS, ...options.args], {
+      child = spawn("git", [...BASE_ARGS, ...(network ? NETWORK_ARGS : []), ...options.args], {
         cwd: options.cwd,
         env,
         shell: false,
@@ -53,9 +61,13 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.stdin.on("error", () => undefined);
     child.stdin.end(options.input ?? "");
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-    }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => {
+        timedOut = true;
+        child.kill("SIGKILL");
+      },
+      options.timeoutMs ?? (network ? NETWORK_TIMEOUT_MS : DEFAULT_TIMEOUT_MS),
+    );
     child.on("error", (error) => {
       clearTimeout(timer);
       reject(error);
@@ -66,6 +78,7 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
         exitCode,
         stdout: Buffer.concat(out),
         stderr: Buffer.concat(err).toString("utf8"),
+        timedOut,
       });
     });
   });

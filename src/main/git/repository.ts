@@ -9,7 +9,8 @@ import type {
   GitLogRequest,
   GitState,
 } from "../../shared/git";
-import { parseLog, parseNameStatus, parseStatusV2 } from "./parse";
+import { mapGitError, type GitNetworkOperation } from "./error-messages";
+import { parseLog, parseNameStatus, parseStatusV2, type ParsedStatus } from "./parse";
 import { runGit, type RunGitResult } from "./run-git";
 
 export type { GitLogRequest };
@@ -18,6 +19,7 @@ type Blob = { readonly kind: "text"; readonly data: Buffer } | { readonly kind: 
 
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
 const LOG_FORMAT = "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e";
+const NO_REMOTE_MESSAGE = "No remote configured.";
 const HASH_PATTERN = /^[0-9a-fA-F]{4,64}$/;
 const IDENTITY_MARKERS = [
   "Please tell me who you are",
@@ -115,6 +117,22 @@ export class GitRepository {
     return this.#enqueue(() => this.#diffSides(target));
   }
 
+  fetch(): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#fetch());
+  }
+
+  pull(): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#pull());
+  }
+
+  push(): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#push());
+  }
+
+  sync(): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#sync());
+  }
+
   #enqueue<T>(task: () => Promise<T>): Promise<T> {
     const result = this.#tail.then(task, task);
     this.#tail = result.then(
@@ -128,11 +146,15 @@ export class GitRepository {
     for (const path of paths) assertProjectPath(this.#root, path);
   }
 
-  #git(args: readonly string[], options: { input?: string; readOnly?: boolean } = {}) {
+  #git(
+    args: readonly string[],
+    options: { input?: string; readOnly?: boolean; network?: boolean } = {},
+  ) {
     return runGit({
       cwd: this.#root,
       args: ["--literal-pathspecs", ...args],
       readOnly: options.readOnly ?? false,
+      network: options.network ?? false,
       ...(options.input === undefined ? {} : { input: options.input }),
     });
   }
@@ -145,6 +167,99 @@ export class GitRepository {
     } catch (error) {
       return isMissingGit(error) ? { ok: false, message: "Git is not installed" } : failure(error);
     }
+  }
+
+  async #network(
+    operation: GitNetworkOperation,
+    args: readonly string[],
+  ): Promise<GitActionResult> {
+    try {
+      const result = await this.#git(args, { network: true });
+      if (result.exitCode === 0) return { ok: true };
+      return { ok: false, message: mapGitError(operation, result.stderr, result.timedOut) };
+    } catch (error) {
+      return isMissingGit(error) ? { ok: false, message: "Git is not installed" } : failure(error);
+    }
+  }
+
+  async #remoteNames(): Promise<string[]> {
+    const result = await this.#git(["remote"], { readOnly: true });
+    if (result.exitCode !== 0) return [];
+    return result.stdout.toString("utf8").split("\n").filter(Boolean);
+  }
+
+  async #headInfo(): Promise<ParsedStatus> {
+    const result = await this.#git(
+      ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no"],
+      { readOnly: true },
+    );
+    return parseStatusV2(result.stdout.toString("utf8"), "");
+  }
+
+  #syncGuard(head: ParsedStatus, remotes: readonly string[]): GitActionResult | null {
+    if (head.branch === null) return { ok: false, message: "Switch to a branch first." };
+    if (!head.hasCommits) return { ok: false, message: "Make a first commit before syncing." };
+    if (remotes.length === 0) return { ok: false, message: NO_REMOTE_MESSAGE };
+    return null;
+  }
+
+  async #fetch(): Promise<GitActionResult> {
+    try {
+      if ((await this.#remoteNames()).length === 0)
+        return { ok: false, message: NO_REMOTE_MESSAGE };
+    } catch (error) {
+      return failure(error);
+    }
+    return this.#network("fetch", ["fetch", "--all", "--prune"]);
+  }
+
+  async #pull(): Promise<GitActionResult> {
+    try {
+      const refused = this.#syncGuard(await this.#headInfo(), await this.#remoteNames());
+      if (refused) return refused;
+    } catch (error) {
+      return failure(error);
+    }
+    return this.#network("pull", ["pull", "--ff-only"]);
+  }
+
+  async #push(): Promise<GitActionResult> {
+    try {
+      const head = await this.#headInfo();
+      const remotes = await this.#remoteNames();
+      const refused = this.#syncGuard(head, remotes);
+      if (refused) return refused;
+      return await this.#pushChecked(head, remotes);
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async #pushChecked(head: ParsedStatus, remotes: readonly string[]): Promise<GitActionResult> {
+    if (head.upstream !== null || head.branch === null) return this.#network("push", ["push"]);
+    const remote = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : null;
+    if (remote === null || remote === undefined) {
+      return { ok: false, message: "Multiple remotes and no origin; push from a terminal." };
+    }
+    return this.#network("push", ["push", "-u", "--", remote, head.branch]);
+  }
+
+  async #sync(): Promise<GitActionResult> {
+    let head: ParsedStatus;
+    let remotes: string[];
+    try {
+      head = await this.#headInfo();
+      remotes = await this.#remoteNames();
+      const refused = this.#syncGuard(head, remotes);
+      if (refused) return refused;
+    } catch (error) {
+      return failure(error);
+    }
+    if (head.upstream !== null) {
+      const pulled = await this.#network("pull", ["pull", "--ff-only"]);
+      if (!pulled.ok) return pulled;
+    }
+    return this.#pushChecked(head, remotes);
   }
 
   async #pathAction(args: readonly string[], paths: readonly string[]): Promise<GitActionResult> {
