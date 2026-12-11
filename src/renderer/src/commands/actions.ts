@@ -5,7 +5,7 @@ import {
   formatAccelerator,
   type CommandDefinition,
 } from "../../../shared/commands";
-import { isPdf } from "../../../shared/file-types";
+import { usesTextEditor } from "../workspace/tab-labels";
 import type { ZoomAction } from "../../../shared/zoom";
 import { paneRegistry } from "../panes/pane-registry";
 import type { Workspace, WorkspaceSnapshot } from "../workspace/workspace";
@@ -98,7 +98,7 @@ const BEHAVIOURS: Readonly<Record<ActionId, ActionBehaviour>> = {
   },
   "sync-to-pdf": {
     available: ({ project, activePath }) =>
-      project !== null && activePath !== null && !isPdf(activePath),
+      project !== null && activePath !== null && usesTextEditor(activePath),
     run: (workspace) => void workspace.syncToPdf(),
   },
   "zoom-in": zoomBehaviour("in"),

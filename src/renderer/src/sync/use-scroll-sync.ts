@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import type { SyncAnchor, SyncMap } from "../../../shared/api";
 import type { PdfPreview } from "../preview/pdf-preview";
-import { isPdf } from "../workspace/workspace";
+import { usesTextEditor } from "../workspace/tab-labels";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { ScrollSync } from "./scroll-sync";
 import { anchorPoints, orderedAnchors } from "./sync-map";
@@ -34,7 +34,7 @@ export function useScrollSync(
         box: (side) => (side === "editor" ? view.scrollDOM : preview.scroller),
         points: () => {
           const { activePath, compile } = workspace.getSnapshot();
-          if (activePath === null || isPdf(activePath)) {
+          if (activePath === null || !usesTextEditor(activePath)) {
             return null;
           }
           return {

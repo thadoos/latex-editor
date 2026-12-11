@@ -1,6 +1,8 @@
 import { EditorView } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { isPdf } from "../workspace/workspace";
+import { diffTabLabel, usesTextEditor } from "../workspace/tab-labels";
+import { isDiffKey } from "../../../shared/git";
 import { openEditorFind, stepEditorFind } from "../find/editor-find";
 import { paneRegistry } from "../panes/pane-registry";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
@@ -15,7 +17,7 @@ interface DropTarget {
 }
 
 function fileName(path: string): string {
-  return path.split("/").pop() ?? path;
+  return isDiffKey(path) ? diffTabLabel(path) : (path.split("/").pop() ?? path);
 }
 
 function shortcutNumber(index: number, count: number): number | null {
@@ -112,7 +114,7 @@ export function EditorPane() {
               role="tab"
               aria-selected={path === activePath}
               className={`tab ${path === activePath ? "tab--active" : ""} ${path === previewPath ? "tab--preview" : ""} ${dragged === path ? "tab--dragging" : ""}${indicator}`}
-              title={path}
+              title={isDiffKey(path) ? diffTabLabel(path) : path}
               draggable
               onDoubleClick={() => {
                 workspace.pinTab(path);
@@ -165,7 +167,7 @@ export function EditorPane() {
         <div
           className="editor-host"
           ref={hostRef}
-          hidden={activePath === null || isPdf(activePath)}
+          hidden={activePath === null || !usesTextEditor(activePath)}
         />
         <EditorFindBar />
         {openPaths.filter(isPdf).map((path) => (

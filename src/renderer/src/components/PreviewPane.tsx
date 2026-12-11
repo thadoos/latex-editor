@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { EMPTY_VIEW, PdfPreview, type PreviewViewState } from "../preview/pdf-preview";
-import { isPdf } from "../workspace/workspace";
+import { usesTextEditor } from "../workspace/tab-labels";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { PdfFind } from "./find/PdfFind";
 import { PdfToolbar } from "./PdfToolbar";
@@ -76,7 +76,7 @@ export function PreviewPane() {
         <button
           type="button"
           className="text-button"
-          disabled={!hasPdf || activePath === null || isPdf(activePath)}
+          disabled={!hasPdf || activePath === null || !usesTextEditor(activePath)}
           title="Show the cursor position in the PDF (⌥⌘J). Double-click the PDF to jump back."
           onClick={() => void workspace.syncToPdf()}
         >

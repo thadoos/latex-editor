@@ -16,6 +16,7 @@ import type {
   TextSearchResults,
 } from "../../../shared/api";
 import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
+import { encodeDiffKey, isDiffKey, type GitDiffTarget } from "../../../shared/git";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
 import { createLatexState, externalReload, type EditorHooks } from "../editor/latex-extensions";
@@ -31,6 +32,7 @@ import {
   type Tabs,
 } from "./tabs";
 import { retainTabs, startSwitcher, stepSwitcher, type TabSwitcher } from "./tab-switcher";
+import { usesTextEditor } from "./tab-labels";
 import { zoomedFontSize, type ZoomAction } from "../../../shared/zoom";
 
 export const AUTOSAVE_DELAY_MS = 1000;
@@ -141,6 +143,7 @@ export class Workspace {
   readonly #saver: DebouncedSaver;
   #view: EditorView | null = null;
   #opening: Promise<unknown> = Promise.resolve();
+  #compileOnSave = true;
 
   constructor(private readonly api: LatexAppApi) {
     this.#saver = new DebouncedSaver(AUTOSAVE_DELAY_MS, (path) => this.#save(path));
@@ -392,10 +395,11 @@ export class Workspace {
       if (this.#snapshot.settings === null || this.#snapshot.project?.root !== root) {
         return;
       }
+      const { activePath } = this.#snapshot;
       const layout: ProjectLayout = {
         ...this.#snapshot.layout,
-        openPaths: this.#snapshot.openPaths,
-        activePath: this.#snapshot.activePath,
+        openPaths: this.#snapshot.openPaths.filter((path) => !isDiffKey(path)),
+        activePath: activePath !== null && isDiffKey(activePath) ? null : activePath,
       };
       const write = ++this.#latestSettingsWrite;
       void this.api.updateSettings({ projectLayouts: { [root]: layout } }).then(
@@ -416,8 +420,12 @@ export class Workspace {
     return opened;
   }
 
+  openDiff(target: GitDiffTarget, mode: OpenMode = "preview"): void {
+    void this.openFile(encodeDiffKey(target), mode);
+  }
+
   async #open(project: ProjectInfo | null, path: string, mode: OpenMode): Promise<void> {
-    if (!isOpenable(path) || this.#snapshot.project !== project) {
+    if (!(isDiffKey(path) || isOpenable(path)) || this.#snapshot.project !== project) {
       return;
     }
     if (isEditable(path) && !this.#states.has(path)) {
@@ -448,7 +456,7 @@ export class Workspace {
       this.#discard(replaced);
     }
     this.#update({ ...openTab(tabs, path, mode), activePath: path });
-    this.api.setActiveFile(path);
+    this.#announceActive(path);
     this.#syncView();
   }
 
@@ -501,7 +509,7 @@ export class Workspace {
     if (this.#snapshot.activePath !== path || this.#snapshot.dialog !== null) {
       return null;
     }
-    if (!isPdf(path)) {
+    if (usesTextEditor(path)) {
       this.#view?.focus();
     }
     return path;
@@ -531,7 +539,7 @@ export class Workspace {
         ? (tabs.openPaths[Math.min(index, tabs.openPaths.length - 1)] ?? null)
         : this.#snapshot.activePath;
     this.#update({ ...tabs, activePath });
-    this.api.setActiveFile(activePath);
+    this.#announceActive(activePath);
     this.#syncView();
   }
 
@@ -568,7 +576,7 @@ export class Workspace {
     }
     await this.openFile(path, "permanent");
     const view = this.#view;
-    if (view === null || this.#snapshot.activePath !== path || isPdf(path)) {
+    if (view === null || this.#snapshot.activePath !== path || !usesTextEditor(path)) {
       return;
     }
     if (match !== undefined) {
@@ -602,7 +610,7 @@ export class Workspace {
   async syncToPdf(): Promise<void> {
     const view = this.#view;
     const path = this.#snapshot.activePath;
-    if (view === null || path === null || isPdf(path)) {
+    if (view === null || path === null || !usesTextEditor(path)) {
       return;
     }
     const head = view.state.selection.main.head;
@@ -625,7 +633,7 @@ export class Workspace {
   insertText(text: string): void {
     const view = this.#view;
     const path = this.#snapshot.activePath;
-    if (view === null || path === null || isPdf(path)) {
+    if (view === null || path === null || !usesTextEditor(path)) {
       return;
     }
     const { from, to } = view.state.selection.main;
@@ -635,6 +643,16 @@ export class Workspace {
       scrollIntoView: true,
     });
     view.focus();
+  }
+
+  async saveAll(): Promise<boolean> {
+    this.#compileOnSave = false;
+    try {
+      const unsaved = await this.flushForClose();
+      return unsaved.length === 0 && this.#snapshot.conflictPaths.size === 0;
+    } finally {
+      this.#compileOnSave = true;
+    }
   }
 
   async saveAllAndCompile(): Promise<void> {
@@ -699,6 +717,12 @@ export class Workspace {
     const { activePath } = this.#snapshot;
     if (activePath !== null) {
       void action(activePath);
+    }
+  }
+
+  #announceActive(path: string | null): void {
+    if (path === null || !isDiffKey(path)) {
+      this.api.setActiveFile(path);
     }
   }
 
@@ -785,7 +809,9 @@ export class Workspace {
     this.#scheduleIndexRefresh();
     const current = this.#states.get(path)?.doc.toString();
     this.#setDirty(path, current !== text);
-    this.#autoCompile();
+    if (this.#compileOnSave) {
+      this.#autoCompile();
+    }
   }
 
   #autoCompile(): void {

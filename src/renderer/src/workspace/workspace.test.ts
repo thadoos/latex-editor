@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { Vim } from "@replit/codemirror-vim";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LatexAppApi, ProjectInfo, SaveResult } from "../../../shared/api";
+import { encodeDiffKey, type GitDiffTarget } from "../../../shared/git";
 import { vimCompartment } from "../editor/vim";
 import { AUTOSAVE_DELAY_MS, Workspace } from "./workspace";
 
@@ -675,5 +676,89 @@ describe("Workspace vim ex commands", () => {
 
     expect(editor.requestCompile).not.toHaveBeenCalled();
     expect(editor.openPaths()).toEqual([]);
+  });
+});
+
+describe("Workspace diff tabs", () => {
+  const TARGET: GitDiffTarget = {
+    kind: "working",
+    path: "sub/a.tex",
+    originalPath: null,
+    staged: false,
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("openDiff adds a tab without calling readFile", async () => {
+    const editor = await openWorkspace();
+    const readFile = vi.spyOn(editor.api, "readFile");
+
+    editor.workspace.openDiff(TARGET);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(readFile).not.toHaveBeenCalled();
+    expect(editor.workspace.getSnapshot().activePath).toBe(encodeDiffKey(TARGET));
+    expect(editor.workspace.getSnapshot().openPaths).toContain(encodeDiffKey(TARGET));
+  });
+
+  it("openDiff twice for the same target does not duplicate the tab", async () => {
+    const editor = await openWorkspace();
+
+    editor.workspace.openDiff(TARGET);
+    editor.workspace.openDiff(TARGET);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const key = encodeDiffKey(TARGET);
+    expect(editor.workspace.getSnapshot().openPaths.filter((path) => path === key)).toHaveLength(1);
+  });
+
+  it("pins a diff tab on double click like file tabs", async () => {
+    const editor = await openWorkspace();
+
+    editor.workspace.openDiff(TARGET, "permanent");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(editor.workspace.getSnapshot().previewPath).toBeNull();
+  });
+
+  it("diff keys are not written to saved layout", async () => {
+    const editor = await openWorkspace();
+    const updateSettings = vi.spyOn(editor.api, "updateSettings");
+
+    editor.workspace.openDiff(TARGET, "permanent");
+    await vi.advanceTimersByTimeAsync(600);
+
+    const layouts = updateSettings.mock.calls.map(
+      (call) =>
+        (call[0] as { projectLayouts: Record<string, { openPaths: string[]; activePath: string }> })
+          .projectLayouts[PROJECT.root],
+    );
+    expect(layouts.length).toBeGreaterThan(0);
+    for (const layout of layouts) {
+      expect(layout?.openPaths).toEqual([PATH]);
+      expect(layout?.activePath).toBeNull();
+    }
+  });
+
+  it("saveAll flushes dirty buffers and returns false on conflict", async () => {
+    const editor = await openWorkspace();
+    editor.type("x");
+    editor.requestCompile.mockClear();
+
+    expect(await editor.workspace.saveAll()).toBe(true);
+    expect(editor.writeFile).toHaveBeenCalledTimes(1);
+    expect(editor.requestCompile).not.toHaveBeenCalled();
+
+    editor.disk.set(PATH, "changed elsewhere");
+    editor.type("y");
+
+    expect(await editor.workspace.saveAll()).toBe(false);
+    expect(editor.conflicts()).toEqual([PATH]);
   });
 });
