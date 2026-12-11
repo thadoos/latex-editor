@@ -145,6 +145,17 @@ input {
 .app[data-platform="darwin"][data-interface="cards"][data-sidebar="translucent"]
   .sidenav:not(.sidenav--floating) {
   background: var(--sidebar-tint);
+  --sidenav-bg: transparent;
+}
+
+.app[data-platform="darwin"][data-interface="cards"][data-sidebar="translucent"]
+  .sidenav:not(.sidenav--floating)
+  .sidenav__content {
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - var(--sidenav-footer-clearance)),
+    transparent calc(100% - 28px)
+  );
 }
 
 .window-drag {
@@ -640,6 +651,8 @@ input {
   min-width: 0;
   overflow: hidden;
   background: var(--sidebar);
+  --sidenav-bg: var(--sidebar);
+  --sidenav-footer-clearance: 56px;
 }
 
 .sidenav__titlebar {
@@ -652,9 +665,18 @@ input {
   -webkit-app-region: drag;
 }
 
+.sidenav {
+  position: relative;
+}
+
 .sidenav__footer {
-  flex: none;
-  padding: 8px 8px 10px;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 26px 8px 10px;
+  background: linear-gradient(to bottom, transparent, var(--sidenav-bg) 65%);
+  pointer-events: none;
 }
 
 .sidenav__settings {
@@ -670,6 +692,7 @@ input {
   font: inherit;
   font-size: 13px;
   cursor: default;
+  pointer-events: auto;
 }
 
 .sidenav__settings:hover {
@@ -860,7 +883,7 @@ input {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: 12px;
+  padding-bottom: var(--sidenav-footer-clearance);
 }
 
 .sidenav__empty {
@@ -2453,6 +2476,7 @@ input {
 
 .app[data-interface="flat"] .sidenav:not(.sidenav--floating) {
   background: var(--canvas);
+  --sidenav-bg: var(--canvas);
 }
 
 .app[data-interface="flat"] .shell > .splitter::after {
