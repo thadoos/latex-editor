@@ -91,6 +91,7 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
         command("command-palette"),
         { type: "separator" },
         command("toggle-sidebar"),
+        command("show-source-control"),
         { type: "separator" },
         command("view-source"),
         command("view-split"),

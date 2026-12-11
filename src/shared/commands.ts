@@ -47,6 +47,7 @@ export function commandDefinitions(
     settings: { label: isMac ? "Settings…" : "Preferences…", accelerator: "CmdOrCtrl+," },
     "command-palette": { label: "Command Palette…", accelerator: "CmdOrCtrl+K" },
     "toggle-sidebar": { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B" },
+    "show-source-control": { label: "Source Control", accelerator: "CmdOrCtrl+Alt+G" },
     "view-source": { label: "Source Only", accelerator: "CmdOrCtrl+Alt+1" },
     "view-split": { label: "Source and Preview", accelerator: "CmdOrCtrl+Alt+2" },
     "view-preview": { label: "Preview Only", accelerator: "CmdOrCtrl+Alt+3" },
@@ -94,6 +95,7 @@ const SHORTCUT_LAYOUT: readonly {
     ids: [
       "command-palette",
       "toggle-sidebar",
+      "show-source-control",
       "view-source",
       "view-split",
       "view-preview",

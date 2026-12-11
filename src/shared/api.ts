@@ -132,6 +132,7 @@ export type MenuCommand =
   | "settings"
   | "command-palette"
   | "toggle-sidebar"
+  | "show-source-control"
   | "view-source"
   | "view-split"
   | "view-preview"

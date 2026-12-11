@@ -126,6 +126,12 @@ const BEHAVIOURS: Readonly<Record<ActionId, ActionBehaviour>> = {
       workspace.toggleSidebar();
     },
   },
+  "show-source-control": {
+    available: inProject,
+    run: (workspace) => {
+      workspace.showSidebarView("git");
+    },
+  },
   "view-source": {
     available: inProject,
     run: (workspace) => {

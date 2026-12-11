@@ -17,6 +17,13 @@ describe("commandDefinitions", () => {
     expect(commandDefinitions(platform)["command-palette"].accelerator).toBe("CmdOrCtrl+K");
   });
 
+  it.each(PLATFORMS)("opens source control with CmdOrCtrl+Alt+G on %s", (platform) => {
+    expect(commandDefinitions(platform)["show-source-control"]).toEqual({
+      label: "Source Control",
+      accelerator: "CmdOrCtrl+Alt+G",
+    });
+  });
+
   it.each(PLATFORMS)("gives no two menu commands the same accelerator on %s", (platform) => {
     const keys = menuKeys(platform);
 
