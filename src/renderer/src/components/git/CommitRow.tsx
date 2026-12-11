@@ -39,7 +39,7 @@ export function CommitRow({
   return (
     <button
       type="button"
-      className={`scm-commit ${selected ? "scm-commit--selected" : ""}`}
+      className={`scm-history-commit ${selected ? "scm-history-commit--selected" : ""}`}
       data-commit-row=""
       aria-expanded={selected}
       tabIndex={focusable ? 0 : -1}
@@ -47,9 +47,9 @@ export function CommitRow({
       onClick={onSelect}
     >
       {row !== null && <GraphCell row={row} laneCount={laneCount} head={isHeadCommit(commit)} />}
-      <span className="scm-commit__body">
-        <span className="scm-commit__top">
-          <span className="scm-commit__subject">{commit.subject}</span>
+      <span className="scm-history-commit__body">
+        <span className="scm-history-commit__top">
+          <span className="scm-history-commit__subject">{commit.subject}</span>
           {chips.slice(0, VISIBLE_CHIPS).map((chip) => (
             <span key={`${chip.kind}:${chip.label}`} className={`ref-chip ref-chip--${chip.kind}`}>
               {chip.label}
@@ -62,9 +62,9 @@ export function CommitRow({
             >{`+${String(hidden.length)}`}</span>
           )}
         </span>
-        <span className="scm-commit__meta">
-          <span className="scm-commit__author">{commit.authorName}</span>
-          <span className="scm-commit__time">{formatRelativeTime(commit.date, nowMs)}</span>
+        <span className="scm-history-commit__meta">
+          <span className="scm-history-commit__author">{commit.authorName}</span>
+          <span className="scm-history-commit__time">{formatRelativeTime(commit.date, nowMs)}</span>
         </span>
       </span>
     </button>

@@ -94,6 +94,7 @@ export function CommitBox({ stagedCount, busy }: CommitBoxProps) {
       >
         <GitIcon name="check" size={14} />
         Commit
+        {stagedCount > 0 && ` (${String(stagedCount)})`}
       </button>
     </div>
   );
