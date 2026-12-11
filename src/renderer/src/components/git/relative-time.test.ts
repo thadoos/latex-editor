@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRelativeTime } from "./relative-time";
+import { formatCommitDate, formatRelativeTime } from "./relative-time";
 
 const NOW = new Date(2026, 11, 11, 12, 0, 0).getTime();
 const seconds = (ago: number) => NOW / 1000 - ago;
@@ -31,6 +31,20 @@ describe("formatRelativeTime", () => {
   it("adds the year for dates in earlier years", () => {
     expect(formatRelativeTime(new Date(2025, 2, 3, 9, 0, 0).getTime() / 1000, NOW)).toBe(
       "Mar 3, 2025",
+    );
+  });
+});
+
+describe("formatCommitDate", () => {
+  it("joins a medium date and a short time with at", () => {
+    expect(formatCommitDate(new Date(2026, 11, 11, 22, 22, 0).getTime() / 1000)).toBe(
+      "Dec 11, 2026 at 10:22 PM",
+    );
+  });
+
+  it("formats morning times without a leading zero", () => {
+    expect(formatCommitDate(new Date(2025, 2, 3, 9, 5, 0).getTime() / 1000)).toBe(
+      "Mar 3, 2025 at 9:05 AM",
     );
   });
 });

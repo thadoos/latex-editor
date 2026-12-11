@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCommit, splitPath, statusLabel, statusLetter } from "./change-format";
+import { canCommit, countKinds, splitPath, statusLabel, statusLetter } from "./change-format";
 
 describe("splitPath", () => {
   it("splits a nested path into basename and directory", () => {
@@ -32,5 +32,25 @@ describe("canCommit", () => {
     expect(canCommit({ stagedCount: 1, message: "fix" })).toBe(true);
     expect(canCommit({ stagedCount: 0, message: "fix" })).toBe(false);
     expect(canCommit({ stagedCount: 2, message: "  \n " })).toBe(false);
+  });
+});
+
+describe("countKinds", () => {
+  it("counts kinds in a stable A, M, D order and omits absent kinds", () => {
+    const files = [
+      { kind: "deleted" },
+      { kind: "modified" },
+      { kind: "modified" },
+      { kind: "added" },
+    ] as const;
+    expect(countKinds(files)).toEqual([
+      { kind: "added", count: 1 },
+      { kind: "modified", count: 2 },
+      { kind: "deleted", count: 1 },
+    ]);
+  });
+
+  it("returns nothing for no files", () => {
+    expect(countKinds([])).toEqual([]);
   });
 });

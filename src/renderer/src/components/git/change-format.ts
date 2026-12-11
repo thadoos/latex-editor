@@ -1,4 +1,4 @@
-import type { GitChangeKind } from "../../../../shared/git";
+import type { GitChangeKind, GitCommitFile } from "../../../../shared/git";
 
 export interface SplitPath {
   readonly name: string;
@@ -48,4 +48,26 @@ export function canCommit({
   readonly message: string;
 }): boolean {
   return stagedCount > 0 && message.trim() !== "";
+}
+
+export interface KindCount {
+  readonly kind: GitChangeKind;
+  readonly count: number;
+}
+
+const KIND_ORDER: readonly GitChangeKind[] = [
+  "added",
+  "modified",
+  "deleted",
+  "renamed",
+  "typechange",
+  "conflicted",
+  "untracked",
+];
+
+export function countKinds(files: readonly Pick<GitCommitFile, "kind">[]): readonly KindCount[] {
+  return KIND_ORDER.map((kind) => ({
+    kind,
+    count: files.filter((file) => file.kind === kind).length,
+  })).filter((entry) => entry.count > 0);
 }

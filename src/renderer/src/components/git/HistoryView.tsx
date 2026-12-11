@@ -72,7 +72,10 @@ export function HistoryView() {
             const row = showGraph ? (rows[index] ?? null) : null;
             const selected = commit.hash === selectedCommit;
             return (
-              <li key={commit.hash}>
+              <li
+                key={commit.hash}
+                className={`scm-commits__item ${selected ? "scm-commits__item--selected" : ""}`}
+              >
                 <CommitRow
                   commit={commit}
                   row={row}

@@ -1,11 +1,13 @@
+import { useEffect, useState } from "react";
 import type { GitCommit, GitCommitFile } from "../../../../shared/git";
 import { encodeDiffKey } from "../../../../shared/git";
 import type { GraphRow } from "../../git/graph";
 import { useGitSnapshot } from "../../git/git-context";
 import { useWorkspace, useWorkspaceSnapshot } from "../../workspace/workspace-context";
 import { FileIcon } from "../FileIcon";
-import { splitPath, statusLabel, statusLetter } from "./change-format";
+import { countKinds, splitPath, statusLabel, statusLetter } from "./change-format";
 import { formatCommitDate } from "./relative-time";
+import { GitIcon } from "./GitIcons";
 import { GraphContinuation } from "./GraphCell";
 
 interface CommitFileRowProps {
@@ -64,6 +66,49 @@ function CommitFileRow({ hash, file }: CommitFileRowProps) {
   );
 }
 
+const COPIED_MS = 1500;
+
+interface CopyHashButtonProps {
+  readonly hash: string;
+  readonly shortHash: string;
+}
+
+function CopyHashButton({ hash, shortHash }: CopyHashButtonProps) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return undefined;
+    const timer = window.setTimeout(() => {
+      setCopied(false);
+    }, COPIED_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [copied]);
+
+  return (
+    <>
+      <button
+        type="button"
+        className="scm-detail__hash"
+        title={`Copy ${hash}`}
+        aria-label={`Copy full hash ${shortHash}`}
+        onClick={() => {
+          void navigator.clipboard.writeText(hash).then(() => {
+            setCopied(true);
+          });
+        }}
+      >
+        <span>{shortHash}</span>
+        <GitIcon name={copied ? "check" : "copy"} size={12} />
+      </button>
+      <span className="scm-detail__copied" role="status" aria-live="polite">
+        {copied ? "Copied" : ""}
+      </span>
+    </>
+  );
+}
+
 interface CommitDetailProps {
   readonly commit: GitCommit;
   readonly row: GraphRow | null;
@@ -72,35 +117,52 @@ interface CommitDetailProps {
 
 export function CommitDetail({ commit, row, laneCount }: CommitDetailProps) {
   const { commitFiles, commitFilesLoading } = useGitSnapshot();
+  const kindCounts = countKinds(commitFiles);
   return (
     <div className="scm-detail">
       {row !== null && <GraphContinuation row={row} laneCount={laneCount} />}
       <div className="scm-detail__body">
         <p className="scm-detail__subject">{commit.subject}</p>
-        <dl className="scm-detail__meta">
-          <dt>Commit</dt>
-          <dd className="scm-detail__hash" title={commit.hash}>
-            {commit.hash}
-          </dd>
-          <dt>Author</dt>
-          <dd>{commit.authorName}</dd>
-          <dt>Date</dt>
-          <dd>{formatCommitDate(commit.date)}</dd>
-        </dl>
+        <div className="scm-detail__meta">
+          <CopyHashButton
+            key={commit.hash}
+            hash={commit.hash}
+            shortHash={commit.hash.slice(0, 7)}
+          />
+          <span className="scm-detail__byline">
+            {commit.authorName} committed {formatCommitDate(commit.date)}
+          </span>
+        </div>
         {commitFilesLoading && <p className="scm-detail__note">Loading changes…</p>}
         {!commitFilesLoading && commitFiles.length === 0 && (
           <p className="scm-detail__note">No file changes</p>
         )}
         {commitFiles.length > 0 && (
-          <ul className="tree scm-detail__files">
-            {commitFiles.map((file) => (
-              <CommitFileRow
-                key={`${file.originalPath ?? ""}>${file.path}`}
-                hash={commit.hash}
-                file={file}
-              />
-            ))}
-          </ul>
+          <>
+            <div className="scm-detail__heading">
+              <span>{`${String(commitFiles.length)} ${commitFiles.length === 1 ? "file" : "files"} changed`}</span>
+              <span className="scm-detail__counts">
+                {kindCounts.map(({ kind, count }) => (
+                  <span
+                    key={kind}
+                    className={`scm-badge--${kind}`}
+                    title={`${String(count)} ${statusLabel(kind).toLowerCase()}`}
+                  >
+                    {`${statusLetter(kind)}${String(count)}`}
+                  </span>
+                ))}
+              </span>
+            </div>
+            <ul className="tree scm-detail__files">
+              {commitFiles.map((file) => (
+                <CommitFileRow
+                  key={`${file.originalPath ?? ""}>${file.path}`}
+                  hash={commit.hash}
+                  file={file}
+                />
+              ))}
+            </ul>
+          </>
         )}
       </div>
     </div>

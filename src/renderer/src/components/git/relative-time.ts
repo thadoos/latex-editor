@@ -21,9 +21,14 @@ export function formatRelativeTime(unixSeconds: number, nowMs: number): string {
   return (sameYear ? SAME_YEAR : OTHER_YEAR).format(date);
 }
 
+const COMMIT_DAY = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+const COMMIT_TIME = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+
 export function formatCommitDate(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleString("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  const date = new Date(unixSeconds * 1000);
+  return `${COMMIT_DAY.format(date)} at ${COMMIT_TIME.format(date)}`;
 }
