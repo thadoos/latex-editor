@@ -179,6 +179,8 @@ export type SaveResult = "saved" | "conflict";
 export interface LatexAppApi {
   readonly platform: string;
   openProject(root?: string): Promise<ProjectInfo | null>;
+  showRecentProjectMenu(root: string): Promise<void>;
+  onRecentProjectsChanged(listener: () => void): Unsubscribe;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string, baseText: string | null): Promise<SaveResult>;
   setActiveFile(path: string | null): void;
@@ -237,6 +239,8 @@ export interface LatexAppApi {
 
 export const IpcChannel = {
   openProject: "project:open",
+  showRecentProjectMenu: "project:recent-menu",
+  recentProjectsChanged: "project:recents-changed",
   readFile: "file:read",
   readPdfFile: "file:read-pdf",
   createEntry: "file:create",

@@ -8,6 +8,7 @@ interface SwitcherItem {
   readonly detail: string | null;
   readonly stacked: boolean;
   readonly run: () => void;
+  readonly showMenu: (() => void) | null;
 }
 
 const SHORTCUT_PREFIX = window.latexApp.platform === "darwin" ? "⌘" : "Ctrl+";
@@ -54,6 +55,10 @@ export function ProjectSwitcher() {
         close();
         void workspace.openProject(root);
       },
+      showMenu: () => {
+        inputRef.current?.focus();
+        void workspace.showRecentProjectMenu(root);
+      },
     }));
   const actions: SwitcherItem[] = [
     {
@@ -65,6 +70,7 @@ export function ProjectSwitcher() {
         close();
         void workspace.openProject();
       },
+      showMenu: null,
     },
     {
       id: "new",
@@ -74,6 +80,7 @@ export function ProjectSwitcher() {
       run: () => {
         workspace.setDialog("new-project");
       },
+      showMenu: null,
     },
   ];
   const items = [...recent, ...actions];
@@ -101,7 +108,16 @@ export function ProjectSwitcher() {
         onPointerMove={() => {
           setHighlighted(index);
         }}
-        onClick={item.run}
+        onClick={(event) => {
+          if (event.ctrlKey && window.latexApp.platform === "darwin") {
+            return;
+          }
+          item.run();
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          item.showMenu?.();
+        }}
       >
         <span className="switcher__label">{item.label}</span>
         {item.detail !== null && <span className="switcher__detail">{item.detail}</span>}

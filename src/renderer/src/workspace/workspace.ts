@@ -198,6 +198,9 @@ export class Workspace {
       void this.#adopt(project);
     });
     api.onFlushRequest(() => this.flushForClose());
+    api.onRecentProjectsChanged(() => {
+      void this.refreshSettings();
+    });
     void api.getSettings().then((settings) => {
       this.#update({ settings });
     });
@@ -246,6 +249,10 @@ export class Workspace {
     if (project !== null) {
       await this.#adopt(project);
     }
+  }
+
+  async showRecentProjectMenu(root: string): Promise<void> {
+    await this.#guard(() => this.api.showRecentProjectMenu(root));
   }
 
   async createProject(templateId: string): Promise<void> {
@@ -382,8 +389,7 @@ export class Workspace {
     }
     this.#layoutTimer = setTimeout(() => {
       this.#layoutTimer = null;
-      const settings = this.#snapshot.settings;
-      if (settings === null || this.#snapshot.project?.root !== root) {
+      if (this.#snapshot.settings === null || this.#snapshot.project?.root !== root) {
         return;
       }
       const layout: ProjectLayout = {
@@ -392,16 +398,14 @@ export class Workspace {
         activePath: this.#snapshot.activePath,
       };
       const write = ++this.#latestSettingsWrite;
-      void this.api
-        .updateSettings({ projectLayouts: { ...settings.projectLayouts, [root]: layout } })
-        .then(
-          (updated) => {
-            if (write === this.#latestSettingsWrite) {
-              this.#update({ settings: updated });
-            }
-          },
-          () => undefined,
-        );
+      void this.api.updateSettings({ projectLayouts: { [root]: layout } }).then(
+        (updated) => {
+          if (write === this.#latestSettingsWrite) {
+            this.#update({ settings: updated });
+          }
+        },
+        () => undefined,
+      );
     }, 500);
   }
 

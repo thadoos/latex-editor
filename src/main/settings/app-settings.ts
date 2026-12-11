@@ -187,6 +187,13 @@ export class AppSettingsStore {
     return this.#writes.then(() => this.#settings);
   }
 
+  applyRendererPatch(patch: RendererSettingsPatch): Promise<AppSettings> {
+    return this.update({
+      ...patch,
+      projectLayouts: { ...this.#settings.projectLayouts, ...patch.projectLayouts },
+    });
+  }
+
   addRecentProject(root: string): Promise<AppSettings> {
     const recentProjects = [
       root,
@@ -198,6 +205,15 @@ export class AppSettingsStore {
   removeRecentProject(root: string): Promise<AppSettings> {
     return this.update({
       recentProjects: this.#settings.recentProjects.filter((path) => path !== root),
+    });
+  }
+
+  forgetProject(root: string): Promise<AppSettings> {
+    return this.update({
+      recentProjects: this.#settings.recentProjects.filter((path) => path !== root),
+      projectLayouts: Object.fromEntries(
+        Object.entries(this.#settings.projectLayouts).filter(([path]) => path !== root),
+      ),
     });
   }
 

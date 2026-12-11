@@ -70,6 +70,7 @@ async function openWorkspace(
     onUpdateStatus: unsubscribe,
     onProjectOpened: unsubscribe,
     onFlushRequest: unsubscribe,
+    onRecentProjectsChanged: unsubscribe,
     installUpdate,
     onFileChanged: (listener: (path: string) => void) => {
       notifyFileChanged = listener;

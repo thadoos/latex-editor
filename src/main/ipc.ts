@@ -4,6 +4,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -185,6 +186,34 @@ export function registerIpc({
     return root === null ? null : openSession(root);
   });
 
+  handle(IpcChannel.showRecentProjectMenu, (event, requestedRoot) => {
+    const root = requireString(requestedRoot, "root");
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (
+      window === null ||
+      session?.root === root ||
+      !settings.current.recentProjects.includes(root)
+    ) {
+      return;
+    }
+    const forget = async () => {
+      await settings.forgetProject(root);
+      onSettingsChanged();
+      if (!event.sender.isDestroyed()) {
+        event.sender.send(IpcChannel.recentProjectsChanged);
+      }
+    };
+    const menu = Menu.buildFromTemplate([
+      {
+        label: "Remove from List",
+        click: () => {
+          void forget();
+        },
+      },
+    ]);
+    menu.popup({ window });
+  });
+
   handle(IpcChannel.createProject, async (event, templateId) => {
     const id = requireString(templateId, "templateId");
     const root = await chooseDirectory(event.sender, "Choose an Empty Folder for the New Project");
@@ -311,7 +340,7 @@ export function registerIpc({
 
   handle(IpcChannel.updateSettings, async (_event, patch) => {
     const sanitised = sanitiseSettingsPatch(patch);
-    const updated = await settings.update(sanitised);
+    const updated = await settings.applyRendererPatch(sanitised);
     onSettingsChanged();
     if ("texSource" in sanitised) {
       void texManager.resolve();

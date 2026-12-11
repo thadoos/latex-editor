@@ -132,4 +132,62 @@ describe("AppSettingsStore", () => {
     const reloaded = parseAppSettings(await readFile(path, "utf8"));
     expect(reloaded.recentProjects).toEqual(["/a", "/b"]);
   });
+
+  it("forgets a project along with its saved layout", async () => {
+    const dir = await makeProject({});
+    const path = join(dir, "settings.json");
+    const store = new AppSettingsStore(path);
+    await store.load();
+    const layout = {
+      sidebarWidth: 220,
+      editorFraction: 0.5,
+      viewMode: "split" as const,
+      openPaths: ["main.tex"],
+      activePath: "main.tex",
+    };
+    await store.addRecentProject("/a");
+    await store.addRecentProject("/b");
+    await store.saveLayout("/a", layout);
+    await store.saveLayout("/b", layout);
+    await store.forgetProject("/a");
+    const reloaded = parseAppSettings(await readFile(path, "utf8"));
+    expect(reloaded.recentProjects).toEqual(["/b"]);
+    expect(reloaded.projectLayouts).toEqual({ "/b": layout });
+  });
+
+  it("merges renderer layouts per project without restoring forgotten ones", async () => {
+    const dir = await makeProject({});
+    const store = new AppSettingsStore(join(dir, "settings.json"));
+    await store.load();
+    const layout = {
+      sidebarWidth: 220,
+      editorFraction: 0.5,
+      viewMode: "split" as const,
+      openPaths: [],
+      activePath: null,
+    };
+    await store.saveLayout("/a", layout);
+    await store.saveLayout("/b", layout);
+    await store.forgetProject("/a");
+    await store.applyRendererPatch({ projectLayouts: { "/c": layout } });
+    expect(store.current.projectLayouts).toEqual({ "/b": layout, "/c": layout });
+  });
+
+  it("keeps the saved layout when only the recent entry is removed", async () => {
+    const dir = await makeProject({});
+    const store = new AppSettingsStore(join(dir, "settings.json"));
+    await store.load();
+    const layout = {
+      sidebarWidth: 220,
+      editorFraction: 0.5,
+      viewMode: "split" as const,
+      openPaths: [],
+      activePath: null,
+    };
+    await store.addRecentProject("/a");
+    await store.saveLayout("/a", layout);
+    await store.removeRecentProject("/a");
+    expect(store.current.recentProjects).toEqual([]);
+    expect(store.current.projectLayouts).toEqual({ "/a": layout });
+  });
 });

@@ -31,6 +31,12 @@ const api: LatexAppApi = {
   platform: process.platform,
   openProject: (root) =>
     ipcRenderer.invoke(IpcChannel.openProject, root) as Promise<ProjectInfo | null>,
+  showRecentProjectMenu: (root) =>
+    ipcRenderer.invoke(IpcChannel.showRecentProjectMenu, root) as Promise<void>,
+  onRecentProjectsChanged: (listener) =>
+    subscribe(IpcChannel.recentProjectsChanged, () => {
+      listener();
+    }),
   readFile: (path) => ipcRenderer.invoke(IpcChannel.readFile, path) as Promise<string>,
   writeFile: (path, content, baseText) =>
     ipcRenderer.invoke(IpcChannel.writeFile, path, content, baseText) as Promise<SaveResult>,

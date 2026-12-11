@@ -39,7 +39,16 @@ export function Welcome() {
                   <button
                     type="button"
                     className="recent__item"
-                    onClick={() => void workspace.openProject(root)}
+                    onClick={(event) => {
+                      if (event.ctrlKey && window.latexApp.platform === "darwin") {
+                        return;
+                      }
+                      void workspace.openProject(root);
+                    }}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      void workspace.showRecentProjectMenu(root);
+                    }}
                   >
                     <span className="recent__name">{folderName(root)}</span>
                     <span className="recent__path">{displayPath(root)}</span>
