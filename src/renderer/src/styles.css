@@ -2502,3 +2502,358 @@ input {
   border-radius: 0;
   box-shadow: none;
 }
+
+.scm {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.scm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px 8px 16px;
+}
+
+.scm-header__branch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.scm-header__branch svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.scm-header__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-switch {
+  padding: 0 10px 10px;
+}
+
+.scm-switch .segmented {
+  display: flex;
+  background: var(--sidebar-hover);
+}
+
+.scm-switch .segmented__option {
+  flex: 1;
+  padding: 0 8px;
+}
+
+.scm-switch .segmented__option--active {
+  background: var(--sidebar-active);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+.scm-error {
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 10px 10px;
+  padding: 8px 6px 8px 12px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.scm-error__text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.scm-commit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 10px 12px;
+}
+
+.scm-commit__message {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  resize: none;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  padding: 6px 8px;
+  line-height: 1.45;
+}
+
+.scm-commit__message::placeholder {
+  color: var(--faint);
+}
+
+.scm-commit__message:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.scm-commit__notice {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.scm-commit__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+}
+
+.scm-section {
+  padding-bottom: 6px;
+}
+
+.scm-section__header {
+  display: flex;
+  align-items: center;
+  margin: 0 6px;
+  height: 26px;
+}
+
+.scm-section__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scm-section__toggle:hover {
+  background: var(--sidebar-hover);
+  color: var(--text);
+}
+
+.scm-section__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-section__count {
+  min-width: 18px;
+  border-radius: 9px;
+  background: var(--sidebar-hover);
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.scm-section__actions {
+  display: flex;
+  flex: none;
+  gap: 1px;
+  padding-left: 2px;
+  visibility: hidden;
+}
+
+.scm-section__header:hover .scm-section__actions,
+.scm-section__header:focus-within .scm-section__actions {
+  visibility: visible;
+}
+
+.scm-section__list {
+  padding: 0 6px;
+}
+
+.scm-row {
+  padding: 0 6px 0 6px;
+}
+
+.scm-row .tree__main {
+  gap: 6px;
+  padding: 0;
+}
+
+.scm-row__main:focus-visible {
+  outline-offset: 0;
+  border-radius: var(--radius);
+}
+
+.scm-row__name--deleted {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.scm-row__dir {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-row__name {
+  flex: 0 1 auto;
+}
+
+.scm-row__actions {
+  display: none;
+  padding-right: 2px;
+}
+
+.scm-row:hover .scm-row__actions,
+.scm-row:focus-within .scm-row__actions {
+  display: flex;
+}
+
+.scm-row__confirm {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  padding-right: 2px;
+}
+
+.scm-row__confirm-text {
+  padding-right: 4px;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tree__action--danger {
+  color: var(--danger);
+}
+
+.tree__action:disabled {
+  color: var(--faint);
+}
+
+.tree__action:focus-visible {
+  outline-offset: -1px;
+}
+
+.scm-badge {
+  flex: none;
+  width: 16px;
+  margin-left: 2px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.scm-badge--modified,
+.scm-badge--typechange {
+  color: var(--warning);
+}
+
+.scm-badge--added {
+  color: var(--success);
+}
+
+.scm-badge--deleted,
+.scm-badge--conflicted {
+  color: var(--danger);
+}
+
+.scm-badge--renamed,
+.scm-badge--untracked {
+  color: var(--accent);
+}
+
+.scm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 24px 20px;
+  text-align: center;
+}
+
+.scm-empty__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--sidebar-hover);
+  color: var(--muted);
+}
+
+.scm-empty__title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.scm-empty__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.scm-empty__action {
+  margin-top: 10px;
+}
+
+.button--danger {
+  border-color: transparent;
+  background: var(--danger);
+  color: var(--canvas);
+  font-weight: 600;
+}
+
+.button--danger:hover:not(:disabled) {
+  border-color: transparent;
+  filter: brightness(1.06);
+}
+
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .scm-switch .segmented {
+  background: transparent;
+}
+
+.app[data-interface="flat"]
+  .sidenav:not(.sidenav--floating)
+  .scm-switch
+  .segmented__option--active {
+  background: var(--hover);
+  box-shadow: none;
+}
+
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .scm-commit .button {
+  box-shadow: none;
+}
+
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .scm-empty__icon,
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .scm-section__count {
+  background: var(--hover);
+}
+
+.app[data-interface="flat"] .scm-error {
+  border-radius: var(--radius);
+}

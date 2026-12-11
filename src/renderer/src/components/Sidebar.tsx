@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { FileTree } from "./FileTree";
+import { SourceControlView } from "./git/SourceControlView";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { SidebarToggle } from "./SidebarToggle";
 
-type SidebarView = "files" | "outline" | "bibliography";
+type SidebarView = "files" | "git" | "outline" | "bibliography";
 
 interface ViewTab {
   readonly id: SidebarView;
@@ -17,6 +18,11 @@ const VIEWS: readonly ViewTab[] = [
     id: "files",
     label: "Files",
     icon: "M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+  },
+  {
+    id: "git",
+    label: "Source Control",
+    icon: "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9a9 9 0 0 1-9 9",
   },
   {
     id: "outline",
@@ -197,6 +203,7 @@ export function Sidebar({
       </div>
       <div className="sidenav__content">
         {view === "files" && <FileTree />}
+        {view === "git" && <SourceControlView />}
         {view === "outline" && <Outline />}
         {view === "bibliography" && <Bibliography />}
       </div>

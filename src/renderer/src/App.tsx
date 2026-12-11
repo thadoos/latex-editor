@@ -15,6 +15,8 @@ import { TexSetup } from "./components/TexSetup";
 import { Toolbar } from "./components/Toolbar";
 import { UpdateToast } from "./components/UpdateToast";
 import { Welcome } from "./components/Welcome";
+import { GitContext } from "./git/git-context";
+import { useProjectGitStore } from "./git/use-project-git-store";
 import { paneRegistry } from "./panes/pane-registry";
 import { DEFAULT_LAYOUT } from "./workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
@@ -201,6 +203,7 @@ function ProjectWorkspace() {
 export function App() {
   const workspace = useWorkspace();
   const { error, project, dialog, settings } = useWorkspaceSnapshot();
+  const git = useProjectGitStore(project?.root ?? null);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -273,7 +276,11 @@ export function App() {
           <Welcome />
         </>
       ) : (
-        <ProjectWorkspace />
+        git !== null && (
+          <GitContext.Provider value={git}>
+            <ProjectWorkspace />
+          </GitContext.Provider>
+        )
       )}
       {dialog === "new-project" && <NewProjectDialog />}
       {(dialog === "settings" || dialog === "shortcuts") && <SettingsDialog />}
