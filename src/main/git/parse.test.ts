@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLog, parseNameStatus, parseStatusV2 } from "./parse";
+import { parseLineChanges, parseLog, parseNameStatus, parseStatusV2 } from "./parse";
 
 const H = "1".repeat(40);
 const entry = (xy: string, path: string) => `1 ${xy} N... 100644 100644 100644 ${H} ${H} ${path}`;
@@ -182,5 +182,67 @@ describe("parseNameStatus", () => {
 
   it("returns an empty list for empty output", () => {
     expect(parseNameStatus("", "")).toEqual([]);
+  });
+});
+
+describe("parseLineChanges", () => {
+  it("parses an added hunk", () => {
+    expect(parseLineChanges("@@ -3,0 +4,2 @@\n+a\n+b\n")).toEqual([
+      { kind: "added", startLine: 4, endLine: 5 },
+    ]);
+  });
+
+  it("parses a modified hunk", () => {
+    expect(parseLineChanges("@@ -2,2 +2,3 @@\n-a\n-b\n+c\n+d\n+e\n")).toEqual([
+      { kind: "modified", startLine: 2, endLine: 4 },
+    ]);
+  });
+
+  it("parses a deleted hunk on the following line", () => {
+    expect(parseLineChanges("@@ -4,2 +3,0 @@\n-a\n-b\n")).toEqual([
+      { kind: "deleted", startLine: 4, endLine: 4 },
+    ]);
+  });
+
+  it("clamps a deletion at the start of the file to line 1", () => {
+    expect(parseLineChanges("@@ -1,2 +0,0 @@\n-a\n-b\n")).toEqual([
+      { kind: "deleted", startLine: 1, endLine: 1 },
+    ]);
+  });
+
+  it("defaults omitted counts to 1", () => {
+    expect(parseLineChanges("@@ -5 +5 @@\n-a\n+b\n")).toEqual([
+      { kind: "modified", startLine: 5, endLine: 5 },
+    ]);
+    expect(parseLineChanges("@@ -5,0 +6 @@\n+b\n")).toEqual([
+      { kind: "added", startLine: 6, endLine: 6 },
+    ]);
+    expect(parseLineChanges("@@ -5 +4,0 @@\n-b\n")).toEqual([
+      { kind: "deleted", startLine: 5, endLine: 5 },
+    ]);
+  });
+
+  it("parses multiple hunks and ignores headers and CRLF endings", () => {
+    const diff = [
+      "diff --git a/a.tex b/a.tex",
+      "index 1..2 100644",
+      "--- a/a.tex",
+      "+++ b/a.tex",
+      "@@ -2 +2 @@\r",
+      "-a\r",
+      "+b\r",
+      "\\ No newline at end of file",
+      "@@ -9,0 +10,2 @@ context",
+      "+x",
+      "+y",
+    ].join("\n");
+    expect(parseLineChanges(diff)).toEqual([
+      { kind: "modified", startLine: 2, endLine: 2 },
+      { kind: "added", startLine: 10, endLine: 11 },
+    ]);
+  });
+
+  it("returns nothing for an empty diff", () => {
+    expect(parseLineChanges("")).toEqual([]);
   });
 });

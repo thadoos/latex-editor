@@ -1,4 +1,11 @@
-import type { GitChange, GitChangeKind, GitCommit, GitCommitFile } from "../../shared/git";
+import type {
+  GitChange,
+  GitChangeKind,
+  GitCommit,
+  GitCommitFile,
+  GitLineChange,
+  GitRemote,
+} from "../../shared/git";
 
 export interface ParsedStatus {
   readonly branch: string | null;
@@ -167,4 +174,39 @@ export function parseNameStatus(output: string, prefix: string): GitCommitFile[]
     if (change) files.push(change);
   }
   return files;
+}
+
+const HUNK_PATTERN = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+export function parseLineChanges(diff: string): GitLineChange[] {
+  const changes: GitLineChange[] = [];
+  for (const line of diff.split("\n")) {
+    const match = HUNK_PATTERN.exec(line);
+    if (match === null) continue;
+    const removed = match[2] === undefined ? 1 : Number(match[2]);
+    const start = Number(match[3]);
+    const added = match[4] === undefined ? 1 : Number(match[4]);
+    if (removed === 0) {
+      changes.push({ kind: "added", startLine: start, endLine: start + added - 1 });
+    } else if (added === 0) {
+      const marker = Math.max(1, start + 1);
+      changes.push({ kind: "deleted", startLine: marker, endLine: marker });
+    } else {
+      changes.push({ kind: "modified", startLine: start, endLine: start + added - 1 });
+    }
+  }
+  return changes;
+}
+
+const REMOTE_LINE_PATTERN = /^(\S+)\t(.*) \(fetch\)$/;
+
+export function parseRemotes(output: string): GitRemote[] {
+  const remotes = new Map<string, string>();
+  for (const line of output.split("\n")) {
+    const match = REMOTE_LINE_PATTERN.exec(line);
+    const name = match?.[1];
+    const url = match?.[2];
+    if (name !== undefined && url !== undefined && !remotes.has(name)) remotes.set(name, url);
+  }
+  return [...remotes].map(([name, url]) => ({ name, url }));
 }

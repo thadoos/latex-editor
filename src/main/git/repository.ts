@@ -2,15 +2,26 @@ import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep, win32 } from "node:path";
 import type {
   GitActionResult,
+  GitBranches,
   GitCommit,
   GitCommitFile,
   GitDiffSides,
   GitDiffTarget,
+  GitLineChange,
   GitLogRequest,
+  GitRemote,
   GitState,
 } from "../../shared/git";
 import { mapGitError, type GitNetworkOperation } from "./error-messages";
-import { parseLog, parseNameStatus, parseStatusV2, type ParsedStatus } from "./parse";
+import {
+  parseLineChanges,
+  parseLog,
+  parseNameStatus,
+  parseRemotes,
+  parseStatusV2,
+  type ParsedStatus,
+} from "./parse";
+import { validateRemoteName, validateRemoteUrl } from "./remote-validation";
 import { runGit, type RunGitResult } from "./run-git";
 
 export type { GitLogRequest };
@@ -20,6 +31,8 @@ type Blob = { readonly kind: "text"; readonly data: Buffer } | { readonly kind: 
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
 const LOG_FORMAT = "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e";
 const NO_REMOTE_MESSAGE = "No remote configured.";
+const LOCAL_REF_PREFIX = "refs/heads/";
+const REMOTE_REF_PREFIX = "refs/remotes/";
 const HASH_PATTERN = /^[0-9a-fA-F]{4,64}$/;
 const IDENTITY_MARKERS = [
   "Please tell me who you are",
@@ -131,6 +144,30 @@ export class GitRepository {
 
   sync(): Promise<GitActionResult> {
     return this.#enqueue(() => this.#sync());
+  }
+
+  branches(): Promise<GitBranches> {
+    return this.#enqueue(() => this.#branches());
+  }
+
+  switchBranch(name: string): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#switchBranch(name));
+  }
+
+  createBranch(name: string): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#createBranch(name));
+  }
+
+  remotes(): Promise<GitRemote[]> {
+    return this.#enqueue(() => this.#remotes());
+  }
+
+  addRemote(name: string, url: string): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#addRemote(name, url));
+  }
+
+  lineChanges(path: string): Promise<GitLineChange[]> {
+    return this.#enqueue(() => this.#lineChanges(path));
   }
 
   #enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -260,6 +297,113 @@ export class GitRepository {
       if (!pulled.ok) return pulled;
     }
     return this.#pushChecked(head, remotes);
+  }
+
+  async #branchNameError(name: string): Promise<string | null> {
+    if (name === "" || name.startsWith("-")) return "Invalid branch name";
+    const result = await this.#git(["check-ref-format", "--branch", name], { readOnly: true });
+    const resolved = result.stdout.toString("utf8").replace(/\r?\n$/, "");
+    return result.exitCode === 0 && resolved === name ? null : "Invalid branch name";
+  }
+
+  async #branches(): Promise<GitBranches> {
+    try {
+      const refs = await this.#git(
+        ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"],
+        { readOnly: true },
+      );
+      const local: string[] = [];
+      const remote: string[] = [];
+      for (const ref of refs.stdout.toString("utf8").split("\n")) {
+        if (ref.startsWith(LOCAL_REF_PREFIX)) {
+          local.push(ref.slice(LOCAL_REF_PREFIX.length));
+        } else if (ref.startsWith(REMOTE_REF_PREFIX) && !ref.endsWith("/HEAD")) {
+          remote.push(ref.slice(REMOTE_REF_PREFIX.length));
+        }
+      }
+      const head = await this.#git(["symbolic-ref", "--short", "-q", "HEAD"], { readOnly: true });
+      const current = head.exitCode === 0 ? head.stdout.toString("utf8").trim() : "";
+      return { current: current === "" ? null : current, local, remote };
+    } catch (error) {
+      if (isMissingGit(error)) return { current: null, local: [], remote: [] };
+      throw error;
+    }
+  }
+
+  async #switchBranch(name: string): Promise<GitActionResult> {
+    try {
+      const invalid = await this.#branchNameError(name);
+      if (invalid !== null) return { ok: false, message: invalid };
+      const { local, remote } = await this.#branches();
+      if (!local.includes(name) && remote.includes(name)) {
+        return await this.#action(["switch", "--track", "--", name]);
+      }
+      return await this.#action(["switch", "--", name]);
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async #createBranch(name: string): Promise<GitActionResult> {
+    try {
+      const invalid = await this.#branchNameError(name);
+      if (invalid !== null) return { ok: false, message: invalid };
+      return await this.#action(["switch", "-c", name]);
+    } catch (error) {
+      return failure(error);
+    }
+  }
+
+  async #remotes(): Promise<GitRemote[]> {
+    try {
+      const result = await this.#git(["remote", "-v"], { readOnly: true });
+      return result.exitCode === 0 ? parseRemotes(result.stdout.toString("utf8")) : [];
+    } catch (error) {
+      if (isMissingGit(error)) return [];
+      throw error;
+    }
+  }
+
+  async #addRemote(name: string, url: string): Promise<GitActionResult> {
+    const invalid = validateRemoteName(name) ?? validateRemoteUrl(url);
+    if (invalid !== null) return { ok: false, message: invalid };
+    return this.#action(["remote", "add", "--", name, url]);
+  }
+
+  async #lineChanges(path: string): Promise<GitLineChange[]> {
+    assertProjectPath(this.#root, path);
+    try {
+      const info = await stat(join(this.#root, path)).catch(() => null);
+      if (info === null || !info.isFile() || info.size > MAX_DIFF_BYTES) return [];
+      const top = await this.#git(["rev-parse", "--show-toplevel"], { readOnly: true });
+      if (top.exitCode !== 0) return [];
+      const tracked = await this.#git(["ls-files", "-z", "--", path], { readOnly: true });
+      const isTracked = tracked.stdout.toString("utf8").split("\0").includes(path);
+      if (!isTracked) {
+        const ignored = await this.#git(
+          ["--no-literal-pathspecs", "check-ignore", "-q", "--", `./${path}`],
+          { readOnly: true },
+        );
+        if (ignored.exitCode === 0) return [];
+      }
+      if (!(await this.#hasCommits()) || !isTracked) return await this.#allLinesAdded(path);
+      const diff = await this.#git(
+        ["diff", "-U0", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--", path],
+        { readOnly: true },
+      );
+      return diff.exitCode === 0 ? parseLineChanges(diff.stdout.toString("utf8")) : [];
+    } catch (error) {
+      if (isMissingGit(error)) return [];
+      throw error;
+    }
+  }
+
+  async #allLinesAdded(path: string): Promise<GitLineChange[]> {
+    const data = await readFile(join(this.#root, path));
+    if (data.includes(0)) return [];
+    const text = data.toString("utf8");
+    const lines = text.split("\n").length - (text === "" || text.endsWith("\n") ? 1 : 0);
+    return lines === 0 ? [] : [{ kind: "added", startLine: 1, endLine: lines }];
   }
 
   async #pathAction(args: readonly string[], paths: readonly string[]): Promise<GitActionResult> {
