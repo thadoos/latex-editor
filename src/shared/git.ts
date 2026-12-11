@@ -1,0 +1,100 @@
+export type GitChangeKind =
+  "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted" | "typechange";
+
+export interface GitChange {
+  readonly path: string;
+  readonly originalPath: string | null;
+  readonly kind: GitChangeKind;
+}
+
+export interface GitRepoStatus {
+  readonly branch: string | null;
+  readonly hasCommits: boolean;
+  readonly staged: readonly GitChange[];
+  readonly unstaged: readonly GitChange[];
+}
+
+export type GitState =
+  | { readonly kind: "git-missing" }
+  | { readonly kind: "no-repo" }
+  | { readonly kind: "repo"; readonly status: GitRepoStatus };
+
+export interface GitCommit {
+  readonly hash: string;
+  readonly shortHash: string;
+  readonly parents: readonly string[];
+  readonly authorName: string;
+  readonly date: number;
+  readonly subject: string;
+  readonly refs: readonly string[];
+}
+
+export interface GitCommitFile {
+  readonly path: string;
+  readonly originalPath: string | null;
+  readonly kind: GitChangeKind;
+}
+
+export type GitDiffTarget =
+  | {
+      readonly kind: "working";
+      readonly path: string;
+      readonly originalPath: string | null;
+      readonly staged: boolean;
+    }
+  | {
+      readonly kind: "commit";
+      readonly hash: string;
+      readonly path: string;
+      readonly originalPath: string | null;
+    };
+
+export interface GitDiffSides {
+  readonly original: string;
+  readonly modified: string;
+  readonly binary: boolean;
+  readonly tooLarge: boolean;
+}
+
+export type GitActionResult =
+  { readonly ok: true } | { readonly ok: false; readonly message: string };
+
+const DIFF_KEY_PREFIX = "git-diff:";
+
+export function encodeDiffKey(target: GitDiffTarget): string {
+  return DIFF_KEY_PREFIX + encodeURIComponent(JSON.stringify(target));
+}
+
+export function isDiffKey(key: string): boolean {
+  return key.startsWith(DIFF_KEY_PREFIX);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringOrNull(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+export function decodeDiffKey(key: string): GitDiffTarget | null {
+  if (!isDiffKey(key)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decodeURIComponent(key.slice(DIFF_KEY_PREFIX.length)));
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const { kind, path, originalPath } = parsed;
+  if (typeof path !== "string" || !isStringOrNull(originalPath)) return null;
+  if (kind === "working") {
+    if (typeof parsed.staged !== "boolean") return null;
+    return { kind, path, originalPath, staged: parsed.staged };
+  }
+  if (kind === "commit") {
+    if (typeof parsed.hash !== "string") return null;
+    return { kind, hash: parsed.hash, path, originalPath };
+  }
+  return null;
+}
