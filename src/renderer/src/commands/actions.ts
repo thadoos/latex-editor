@@ -132,6 +132,15 @@ const BEHAVIOURS: Readonly<Record<ActionId, ActionBehaviour>> = {
       workspace.showSidebarView("git");
     },
   },
+  "toggle-hidden-files": {
+    available: inProject,
+    run: (workspace) => {
+      const { settings } = workspace.getSnapshot();
+      if (settings !== null) {
+        void workspace.updateSettings({ showHiddenFiles: !settings.showHiddenFiles });
+      }
+    },
+  },
   "view-source": {
     available: inProject,
     run: (workspace) => {

@@ -103,6 +103,13 @@ describe("shortcutGroups", () => {
     expect(listedKeys("darwin")).toEqual(expect.arrayContaining(["⌘=", "⌘-", "⌘0"]));
   });
 
+  it.each(PLATFORMS)("toggles hidden files with CmdOrCtrl+Shift+I on %s", (platform) => {
+    expect(commandDefinitions(platform)["toggle-hidden-files"]).toEqual({
+      label: "Toggle Hidden Files",
+      accelerator: "CmdOrCtrl+Shift+I",
+    });
+  });
+
   it.each(PLATFORMS)("never reuses a shortcut on %s", (platform) => {
     const keys = listedKeys(platform);
 

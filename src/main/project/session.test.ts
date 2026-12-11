@@ -108,3 +108,22 @@ describe("ProjectSession saving", () => {
     await expect(readFile(join(root, "main.tex"), "utf8")).resolves.toBe("a\r\nc");
   });
 });
+
+describe("ProjectSession hidden files", () => {
+  const names = (tree: readonly { readonly name: string }[]) => tree.map((node) => node.name);
+
+  it("shows dotfiles by default and refreshes the tree when they are hidden and shown again", async () => {
+    const { session, events } = await openProject({ "main.tex": "", ".gitignore": "" });
+
+    expect(names(session.info().tree)).toEqual([".gitignore", "main.tex"]);
+
+    session.setShowHiddenFiles(false);
+    expect(names(session.info().tree)).toEqual(["main.tex"]);
+    expect(events.treeChanged).toHaveBeenLastCalledWith([
+      expect.objectContaining({ name: "main.tex" }),
+    ]);
+
+    session.setShowHiddenFiles(true);
+    expect(names(session.info().tree)).toEqual([".gitignore", "main.tex"]);
+  });
+});

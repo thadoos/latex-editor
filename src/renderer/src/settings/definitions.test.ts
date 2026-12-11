@@ -11,6 +11,7 @@ const SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   scrollSync: true,
   vimMode: false,
+  showHiddenFiles: true,
   editorFontSize: 13,
   updateChannel: "beta",
   recentProjects: [],
@@ -38,6 +39,7 @@ describe("settingDefinitions", () => {
       "interface-style",
       "sidebar-style",
       "scroll-sync",
+      "show-hidden-files",
       "vim-mode",
       "tex-source",
       "update-channel",
@@ -49,6 +51,7 @@ describe("settingDefinitions", () => {
       "theme",
       "interface-style",
       "scroll-sync",
+      "show-hidden-files",
       "vim-mode",
       "tex-source",
       "update-channel",
@@ -62,6 +65,7 @@ describe("settingDefinitions", () => {
     ["tex-source", ["auto", "custom", "managed"]],
     ["update-channel", ["beta", "stable"]],
     ["scroll-sync", ["off", "on"]],
+    ["show-hidden-files", ["off", "on"]],
     ["vim-mode", ["off", "on"]],
   ])("offers the choices for %s", (id, values) => {
     expect(
@@ -92,6 +96,8 @@ describe("settingDefinitions", () => {
     ["update-channel", "stable", { updateChannel: "stable" }],
     ["scroll-sync", "off", { scrollSync: false }],
     ["scroll-sync", "on", { scrollSync: true }],
+    ["show-hidden-files", "on", { showHiddenFiles: true }],
+    ["show-hidden-files", "off", { showHiddenFiles: false }],
     ["vim-mode", "on", { vimMode: true }],
     ["vim-mode", "off", { vimMode: false }],
   ])("saves %s set to %s", (id, value, patch) => {

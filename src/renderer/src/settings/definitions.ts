@@ -6,6 +6,7 @@ export type SettingId =
   | "sidebar-style"
   | "scroll-sync"
   | "vim-mode"
+  | "show-hidden-files"
   | "tex-source"
   | "update-channel";
 
@@ -158,8 +159,39 @@ const VIM_MODE = defineSetting<"on" | "off">({
   },
 });
 
+const SHOW_HIDDEN_FILES = defineSetting<"on" | "off">({
+  id: "show-hidden-files",
+  label: "Hidden Files",
+  hint: "Show files and folders whose names start with a dot in the file tree.",
+  options: [
+    { value: "on", label: "Show" },
+    { value: "off", label: "Hide" },
+  ],
+  value: (settings) => (settings.showHiddenFiles ? "on" : "off"),
+  apply: (value, actions) => {
+    actions.updateSettings({ showHiddenFiles: value === "on" });
+  },
+});
+
 export function settingDefinitions(platform: string): readonly SettingDefinition[] {
   return platform === "darwin"
-    ? [THEME, INTERFACE_STYLE, SIDEBAR_STYLE, SCROLL_SYNC, VIM_MODE, TEX_SOURCE, UPDATE_CHANNEL]
-    : [THEME, INTERFACE_STYLE, SCROLL_SYNC, VIM_MODE, TEX_SOURCE, UPDATE_CHANNEL];
+    ? [
+        THEME,
+        INTERFACE_STYLE,
+        SIDEBAR_STYLE,
+        SCROLL_SYNC,
+        SHOW_HIDDEN_FILES,
+        VIM_MODE,
+        TEX_SOURCE,
+        UPDATE_CHANNEL,
+      ]
+    : [
+        THEME,
+        INTERFACE_STYLE,
+        SCROLL_SYNC,
+        SHOW_HIDDEN_FILES,
+        VIM_MODE,
+        TEX_SOURCE,
+        UPDATE_CHANNEL,
+      ];
 }

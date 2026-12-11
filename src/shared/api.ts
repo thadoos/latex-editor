@@ -100,6 +100,7 @@ export interface AppSettings {
   readonly sidebarCollapsed: boolean;
   readonly scrollSync: boolean;
   readonly vimMode: boolean;
+  readonly showHiddenFiles: boolean;
   readonly editorFontSize: number;
   readonly updateChannel: UpdateChannel;
   readonly recentProjects: readonly string[];
@@ -133,6 +134,7 @@ export type MenuCommand =
   | "command-palette"
   | "toggle-sidebar"
   | "show-source-control"
+  | "toggle-hidden-files"
   | "view-source"
   | "view-split"
   | "view-preview"
@@ -254,6 +256,7 @@ export interface LatexAppApi {
         | "sidebarCollapsed"
         | "scrollSync"
         | "vimMode"
+        | "showHiddenFiles"
         | "editorFontSize"
         | "updateChannel"
         | "projectLayouts"

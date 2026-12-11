@@ -28,6 +28,14 @@ describe("parseAppSettings", () => {
     expect(sanitiseSettingsPatch({ vimMode: true })).toEqual({ vimMode: true });
   });
 
+  it("shows hidden files unless explicitly disabled", () => {
+    expect(DEFAULT_APP_SETTINGS.showHiddenFiles).toBe(true);
+    expect(parseAppSettings("{}").showHiddenFiles).toBe(true);
+    expect(parseAppSettings('{"showHiddenFiles":false}').showHiddenFiles).toBe(false);
+    expect(parseAppSettings('{"showHiddenFiles":"no"}').showHiddenFiles).toBe(true);
+    expect(sanitiseSettingsPatch({ showHiddenFiles: false })).toEqual({ showHiddenFiles: false });
+  });
+
   it("uses the cards interface style unless flat is chosen", () => {
     expect(parseAppSettings("{}").interfaceStyle).toBe("cards");
     expect(parseAppSettings('{"interfaceStyle":"flat"}').interfaceStyle).toBe("flat");
@@ -68,6 +76,7 @@ describe("parseAppSettings", () => {
       sidebarCollapsed: false,
       scrollSync: true,
       vimMode: false,
+      showHiddenFiles: true,
       editorFontSize: 13,
       updateChannel: "beta",
       recentProjects: ["/a", "/b"],

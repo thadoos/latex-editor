@@ -38,6 +38,16 @@ export function readProjectTree(root: string): Promise<FileNode[]> {
   return readLevel(root, "");
 }
 
+export function filterHiddenEntries(tree: readonly FileNode[]): FileNode[] {
+  return tree
+    .filter((node) => !node.name.startsWith("."))
+    .map((node) =>
+      node.children === undefined
+        ? node
+        : { ...node, children: filterHiddenEntries(node.children) },
+    );
+}
+
 export function listFiles(tree: readonly FileNode[]): string[] {
   return tree.flatMap((node) =>
     node.kind === "file" ? [node.path] : listFiles(node.children ?? []),

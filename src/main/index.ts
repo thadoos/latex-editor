@@ -155,6 +155,7 @@ void app.whenReady().then(async () => {
     }
     installApplicationMenu({
       recentProjects: settings.current.recentProjects,
+      showHiddenFiles: settings.current.showHiddenFiles,
       send: (command) => {
         BrowserWindow.getFocusedWindow()?.webContents.send(IpcChannel.menuCommand, command);
       },

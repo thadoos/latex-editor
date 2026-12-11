@@ -33,7 +33,7 @@ import {
   type DecodedText,
   type TextFormat,
 } from "./text-files";
-import { listDirectories, listFiles, readProjectTree } from "./tree";
+import { filterHiddenEntries, listDirectories, listFiles, readProjectTree } from "./tree";
 import { watchProject, type ProjectWatcher } from "./watcher";
 
 export interface SessionEvents {
@@ -68,6 +68,7 @@ async function readExistingTextFile(path: string): Promise<DecodedText | null> {
 
 export class ProjectSession {
   #tree: readonly FileNode[] = [];
+  #showHiddenFiles = true;
   #settings: ProjectSettings = DEFAULT_SETTINGS;
   #activeFile: string | null = null;
   #knownFiles = new Map<string, KnownFile>();
@@ -111,8 +112,10 @@ export class ProjectSession {
     root: string,
     tex: () => Promise<TexInstall | null>,
     events: SessionEvents,
+    showHiddenFiles = true,
   ): Promise<ProjectSession> {
     const session = new ProjectSession(root, tex, events);
+    session.#showHiddenFiles = showHiddenFiles;
     session.#settings = await readProjectSettings(root);
     session.#tree = await readProjectTree(root);
     session.#watcher = watchProject(root, (paths) => {
@@ -125,7 +128,7 @@ export class ProjectSession {
     return {
       root: this.root,
       name: basename(this.root),
-      tree: this.#tree,
+      tree: this.#visibleTree(),
       autoCompile: this.#settings.autoCompile,
     };
   }
@@ -363,11 +366,22 @@ export class ProjectSession {
     return true;
   }
 
+  setShowHiddenFiles(show: boolean): void {
+    if (show !== this.#showHiddenFiles) {
+      this.#showHiddenFiles = show;
+      this.events.treeChanged(this.#visibleTree());
+    }
+  }
+
+  #visibleTree(): readonly FileNode[] {
+    return this.#showHiddenFiles ? this.#tree : filterHiddenEntries(this.#tree);
+  }
+
   async #refreshTree(): Promise<void> {
     const tree = await readProjectTree(this.root);
     if (JSON.stringify(tree) !== JSON.stringify(this.#tree)) {
       this.#tree = tree;
-      this.events.treeChanged(tree);
+      this.events.treeChanged(this.#visibleTree());
     }
   }
 

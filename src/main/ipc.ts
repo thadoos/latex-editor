@@ -181,26 +181,31 @@ export function registerIpc({
     git?.close();
     git = null;
     session?.close();
-    session = await ProjectSession.open(root, () => texManager.current(), {
-      compileState: (state) => {
-        broadcast(IpcChannel.compileState, state);
-        if (state.status !== "compiling") {
+    session = await ProjectSession.open(
+      root,
+      () => texManager.current(),
+      {
+        compileState: (state) => {
+          broadcast(IpcChannel.compileState, state);
+          if (state.status !== "compiling") {
+            refreshGit();
+          }
+        },
+        treeChanged: (tree) => {
+          broadcast(IpcChannel.treeChanged, tree);
           refreshGit();
-        }
+        },
+        fileChanged: (path) => {
+          broadcast(IpcChannel.fileChanged, path);
+          refreshGit();
+        },
+        sourcesChanged: () => {
+          broadcast(IpcChannel.sourcesChanged, null);
+          refreshGit();
+        },
       },
-      treeChanged: (tree) => {
-        broadcast(IpcChannel.treeChanged, tree);
-        refreshGit();
-      },
-      fileChanged: (path) => {
-        broadcast(IpcChannel.fileChanged, path);
-        refreshGit();
-      },
-      sourcesChanged: () => {
-        broadcast(IpcChannel.sourcesChanged, null);
-        refreshGit();
-      },
-    });
+      settings.current.showHiddenFiles,
+    );
     const service = new GitService(await GitRepository.open(root), () => {
       broadcast(IpcChannel.gitChanged, null);
     });
@@ -463,6 +468,9 @@ export function registerIpc({
     const sanitised = sanitiseSettingsPatch(patch);
     const updated = await settings.applyRendererPatch(sanitised);
     onSettingsChanged();
+    if ("showHiddenFiles" in sanitised) {
+      session?.setShowHiddenFiles(updated.showHiddenFiles);
+    }
     if ("texSource" in sanitised) {
       void texManager.resolve();
     }

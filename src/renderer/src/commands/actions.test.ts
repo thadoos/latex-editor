@@ -16,6 +16,7 @@ const SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   scrollSync: true,
   vimMode: false,
+  showHiddenFiles: true,
   editorFontSize: 13,
   updateChannel: "stable",
   recentProjects: [],
@@ -102,6 +103,33 @@ describe("availableActions", () => {
     const available = ids(EDITING);
 
     expect(new Set(available).size).toBe(available.length);
+  });
+});
+
+describe("toggle hidden files", () => {
+  it("is offered only inside a project", () => {
+    expect(ids(EDITING)).toContain("toggle-hidden-files");
+    expect(ids(WELCOME)).not.toContain("toggle-hidden-files");
+  });
+
+  it("is labelled Toggle Hidden Files with Cmd+Shift+I", () => {
+    const action = availableActions(EDITING, "darwin").find(
+      ({ id }) => id === "toggle-hidden-files",
+    );
+
+    expect(action).toMatchObject({ label: "Toggle Hidden Files", keys: "⇧⌘I" });
+  });
+
+  it.each([true, false])("flips the setting from %s", (current) => {
+    const updateSettings = vi.fn();
+    const workspace = {
+      getSnapshot: () => ({ ...EDITING, settings: { ...SETTINGS, showHiddenFiles: current } }),
+      updateSettings,
+    } as unknown as Workspace;
+
+    runMenuCommand(workspace, "toggle-hidden-files");
+
+    expect(updateSettings).toHaveBeenCalledExactlyOnceWith({ showHiddenFiles: !current });
   });
 });
 

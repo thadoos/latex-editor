@@ -9,7 +9,8 @@ export function AppearanceSection({ settings }: { readonly settings: AppSettings
         id === "theme" ||
         id === "interface-style" ||
         id === "sidebar-style" ||
-        id === "scroll-sync",
+        id === "scroll-sync" ||
+        id === "show-hidden-files",
     )
     .map((definition) => (
       <SegmentedSetting key={definition.id} definition={definition} settings={settings} />

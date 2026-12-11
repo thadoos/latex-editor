@@ -5,11 +5,17 @@ import { commandDefinitions } from "../shared/commands";
 
 export interface MenuOptions {
   readonly recentProjects: readonly string[];
+  readonly showHiddenFiles: boolean;
   readonly send: (command: MenuCommand) => void;
   readonly openRecent: (root: string) => void;
 }
 
-export function installApplicationMenu({ recentProjects, send, openRecent }: MenuOptions): void {
+export function installApplicationMenu({
+  recentProjects,
+  showHiddenFiles,
+  send,
+  openRecent,
+}: MenuOptions): void {
   const isMac = process.platform === "darwin";
   const definitions = commandDefinitions(process.platform);
   const command = (id: MenuCommand): MenuItemConstructorOptions => ({
@@ -92,6 +98,7 @@ export function installApplicationMenu({ recentProjects, send, openRecent }: Men
         { type: "separator" },
         command("toggle-sidebar"),
         command("show-source-control"),
+        { ...command("toggle-hidden-files"), type: "checkbox", checked: showHiddenFiles },
         { type: "separator" },
         command("view-source"),
         command("view-split"),
