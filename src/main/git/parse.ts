@@ -1,0 +1,158 @@
+import type { GitChange, GitChangeKind, GitCommit, GitCommitFile } from "../../shared/git";
+
+export interface ParsedStatus {
+  readonly branch: string | null;
+  readonly hasCommits: boolean;
+  readonly staged: GitChange[];
+  readonly unstaged: GitChange[];
+}
+
+function kindFromLetter(letter: string): GitChangeKind | null {
+  switch (letter) {
+    case "M":
+      return "modified";
+    case "A":
+    case "C":
+      return "added";
+    case "D":
+      return "deleted";
+    case "R":
+      return "renamed";
+    case "T":
+      return "typechange";
+    case "U":
+      return "conflicted";
+    default:
+      return null;
+  }
+}
+
+function stripPrefix(path: string, prefix: string): string | null {
+  return path.startsWith(prefix) ? path.slice(prefix.length) : null;
+}
+
+function makeChange(
+  path: string,
+  originalPath: string | null,
+  kind: GitChangeKind,
+  prefix: string,
+): GitChange | null {
+  const relative = stripPrefix(path, prefix);
+  if (relative === null || relative === "") return null;
+  const relativeOriginal = originalPath === null ? null : stripPrefix(originalPath, prefix);
+  return { path: relative, originalPath: relativeOriginal, kind };
+}
+
+function splitFields(record: string, count: number): string[] {
+  const fields: string[] = [];
+  let rest = record;
+  for (let index = 0; index < count - 1; index++) {
+    const space = rest.indexOf(" ");
+    if (space === -1) return fields;
+    fields.push(rest.slice(0, space));
+    rest = rest.slice(space + 1);
+  }
+  fields.push(rest);
+  return fields;
+}
+
+export function parseStatusV2(output: string, prefix: string): ParsedStatus {
+  const records = output.split("\0");
+  const staged: GitChange[] = [];
+  const unstaged: GitChange[] = [];
+  let branch: string | null = null;
+  let hasCommits = true;
+  for (let index = 0; index < records.length; index++) {
+    const record = records[index] ?? "";
+    if (record === "") continue;
+    if (record.startsWith("# branch.head ")) {
+      const head = record.slice("# branch.head ".length);
+      branch = head === "(detached)" ? null : head;
+    } else if (record.startsWith("# branch.oid ")) {
+      hasCommits = record.slice("# branch.oid ".length) !== "(initial)";
+    } else if (record.startsWith("1 ")) {
+      const fields = splitFields(record, 9);
+      collect(fields[1] ?? "", fields[8] ?? "", null, prefix, staged, unstaged);
+    } else if (record.startsWith("2 ")) {
+      const fields = splitFields(record, 10);
+      const original = records[++index] ?? "";
+      collect(fields[1] ?? "", fields[9] ?? "", original, prefix, staged, unstaged);
+    } else if (record.startsWith("u ")) {
+      const fields = splitFields(record, 11);
+      const change = makeChange(fields[10] ?? "", null, "conflicted", prefix);
+      if (change) unstaged.push(change);
+    } else if (record.startsWith("? ")) {
+      const change = makeChange(record.slice(2), null, "untracked", prefix);
+      if (change) unstaged.push(change);
+    }
+  }
+  return { branch, hasCommits, staged, unstaged };
+}
+
+function collect(
+  xy: string,
+  path: string,
+  originalPath: string | null,
+  prefix: string,
+  staged: GitChange[],
+  unstaged: GitChange[],
+): void {
+  const indexKind = kindFromLetter(xy.charAt(0));
+  const worktreeKind = kindFromLetter(xy.charAt(1));
+  if (indexKind) {
+    const change = makeChange(path, originalPath, indexKind, prefix);
+    if (change) staged.push(change);
+  }
+  if (worktreeKind) {
+    const change = makeChange(path, originalPath, worktreeKind, prefix);
+    if (change) unstaged.push(change);
+  }
+}
+
+export function parseLog(output: string): GitCommit[] {
+  const commits: GitCommit[] = [];
+  for (const raw of output.split("\x1e")) {
+    const record = raw.replace(/^\n+/, "");
+    if (record === "") continue;
+    const [hash = "", parents = "", authorName = "", date = "0", refs = "", subject = ""] =
+      record.split("\x1f");
+    commits.push({
+      hash,
+      shortHash: hash.slice(0, 7),
+      parents: parents === "" ? [] : parents.split(" "),
+      authorName,
+      date: Number(date),
+      subject,
+      refs: refs === "" ? [] : refs.split(", "),
+    });
+  }
+  return commits;
+}
+
+export function parseNameStatus(output: string, prefix: string): GitCommitFile[] {
+  const tokens = output.split("\0");
+  const files: GitCommitFile[] = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const code = tokens[index] ?? "";
+    if (code === "") continue;
+    const letter = code.charAt(0);
+    const kind = kindFromLetter(letter);
+    if (letter === "R" || letter === "C") {
+      const original = tokens[++index] ?? "";
+      const path = tokens[++index] ?? "";
+      const change = makeChange(
+        path,
+        letter === "R" ? original : null,
+        letter === "R" ? "renamed" : "added",
+        prefix,
+      );
+      if (change) files.push(change);
+      continue;
+    }
+    const path = tokens[++index] ?? "";
+    if (kind === null) continue;
+    const change = makeChange(path, null, kind, prefix);
+    if (change) files.push(change);
+  }
+  return files;
+}

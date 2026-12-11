@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import { parseLog, parseNameStatus, parseStatusV2 } from "./parse";
+
+const H = "1".repeat(40);
+const entry = (xy: string, path: string) => `1 ${xy} N... 100644 100644 100644 ${H} ${H} ${path}`;
+
+function status(...records: string[]): string {
+  return records.join("\0") + "\0";
+}
+
+describe("parseStatusV2", () => {
+  it("parses an unstaged modification", () => {
+    const result = parseStatusV2(status("# branch.head main", entry(".M", "a.tex")), "");
+    expect(result.branch).toBe("main");
+    expect(result.staged).toEqual([]);
+    expect(result.unstaged).toEqual([{ path: "a.tex", originalPath: null, kind: "modified" }]);
+  });
+
+  it("parses a staged addition", () => {
+    const result = parseStatusV2(status(entry("A.", "new.tex")), "");
+    expect(result.staged).toEqual([{ path: "new.tex", originalPath: null, kind: "added" }]);
+    expect(result.unstaged).toEqual([]);
+  });
+
+  it("lists a file with both sides modified in both lists", () => {
+    const result = parseStatusV2(status(entry("MM", "a.tex")), "");
+    expect(result.staged).toEqual([{ path: "a.tex", originalPath: null, kind: "modified" }]);
+    expect(result.unstaged).toEqual([{ path: "a.tex", originalPath: null, kind: "modified" }]);
+  });
+
+  it("parses deletions and type changes", () => {
+    const result = parseStatusV2(status(entry("D.", "gone.tex"), entry(".T", "link")), "");
+    expect(result.staged).toEqual([{ path: "gone.tex", originalPath: null, kind: "deleted" }]);
+    expect(result.unstaged).toEqual([{ path: "link", originalPath: null, kind: "typechange" }]);
+  });
+
+  it("parses a rename with its original path", () => {
+    const rename = `2 R. N... 100644 100644 100644 ${H} ${H} R100 new name.tex`;
+    const result = parseStatusV2(status(rename, "old name.tex"), "");
+    expect(result.staged).toEqual([
+      { path: "new name.tex", originalPath: "old name.tex", kind: "renamed" },
+    ]);
+  });
+
+  it("parses untracked files", () => {
+    const result = parseStatusV2(status("? notes.txt"), "");
+    expect(result.unstaged).toEqual([{ path: "notes.txt", originalPath: null, kind: "untracked" }]);
+  });
+
+  it("parses unmerged entries as conflicted", () => {
+    const unmerged = `u UU N... 100644 100644 100644 100644 ${H} ${H} ${H} c.tex`;
+    const result = parseStatusV2(status(unmerged), "");
+    expect(result.unstaged).toEqual([{ path: "c.tex", originalPath: null, kind: "conflicted" }]);
+    expect(result.staged).toEqual([]);
+  });
+
+  it("reports a detached head as no branch", () => {
+    expect(parseStatusV2(status("# branch.head (detached)"), "").branch).toBeNull();
+  });
+
+  it("reports an initial branch as having no commits", () => {
+    const result = parseStatusV2(status("# branch.oid (initial)", "# branch.head main"), "");
+    expect(result.hasCommits).toBe(false);
+    expect(result.branch).toBe("main");
+  });
+
+  it("reports commits when the branch has an oid", () => {
+    expect(parseStatusV2(status(`# branch.oid ${H}`), "").hasCommits).toBe(true);
+  });
+
+  it("keeps paths with spaces, unicode and a leading dash", () => {
+    const result = parseStatusV2(
+      status(entry(".M", "my file ü.tex"), "? -dash.tex", entry(".M", "dir/-x y")),
+      "",
+    );
+    expect(result.unstaged.map((c) => c.path)).toEqual(["my file ü.tex", "-dash.tex", "dir/-x y"]);
+  });
+
+  it("strips the prefix and drops entries outside it", () => {
+    const result = parseStatusV2(
+      status(entry(".M", "paper/a.tex"), entry(".M", "other/b.tex"), "? paper/sub/c.tex"),
+      "paper/",
+    );
+    expect(result.unstaged.map((c) => c.path)).toEqual(["a.tex", "sub/c.tex"]);
+  });
+
+  it("drops the original path when it lies outside the prefix", () => {
+    const rename = `2 R. N... 100644 100644 100644 ${H} ${H} R100 paper/new.tex`;
+    const result = parseStatusV2(status(rename, "other/old.tex"), "paper/");
+    expect(result.staged).toEqual([{ path: "new.tex", originalPath: null, kind: "renamed" }]);
+  });
+});
+
+describe("parseLog", () => {
+  const record = (fields: readonly string[]) => fields.join("\x1f") + "\x1e";
+
+  it("parses a root commit with no parents", () => {
+    const [commit] = parseLog(record(["a".repeat(40), "", "Ann", "1700000000", "", "first"]));
+    expect(commit).toEqual({
+      hash: "a".repeat(40),
+      shortHash: "aaaaaaa",
+      parents: [],
+      authorName: "Ann",
+      date: 1700000000,
+      subject: "first",
+      refs: [],
+    });
+  });
+
+  it("parses a merge with two parents and multiple records", () => {
+    const output =
+      record(["m".repeat(40), `${"a".repeat(40)} ${"b".repeat(40)}`, "Bob", "5", "", "merge"]) +
+      "\n" +
+      record(["a".repeat(40), "", "Ann", "4", "", "first"]);
+    const commits = parseLog(output);
+    expect(commits).toHaveLength(2);
+    expect(commits[0]?.parents).toEqual(["a".repeat(40), "b".repeat(40)]);
+  });
+
+  it("splits refs", () => {
+    const [commit] = parseLog(
+      record(["c".repeat(40), "", "Ann", "1", "HEAD -> main, tag: v1, origin/main", "s"]),
+    );
+    expect(commit?.refs).toEqual(["HEAD -> main", "tag: v1", "origin/main"]);
+  });
+
+  it("returns an empty list for empty output", () => {
+    expect(parseLog("")).toEqual([]);
+  });
+});
+
+describe("parseNameStatus", () => {
+  it("parses modify, add and delete", () => {
+    expect(parseNameStatus("M\0a.tex\0A\0b.tex\0D\0c.tex\0", "")).toEqual([
+      { path: "a.tex", originalPath: null, kind: "modified" },
+      { path: "b.tex", originalPath: null, kind: "added" },
+      { path: "c.tex", originalPath: null, kind: "deleted" },
+    ]);
+  });
+
+  it("parses renames with old and new paths", () => {
+    expect(parseNameStatus("R100\0old.tex\0new.tex\0M\0z.tex\0", "")).toEqual([
+      { path: "new.tex", originalPath: "old.tex", kind: "renamed" },
+      { path: "z.tex", originalPath: null, kind: "modified" },
+    ]);
+  });
+
+  it("applies the prefix", () => {
+    expect(parseNameStatus("M\0paper/a.tex\0M\0other/b.tex\0", "paper/")).toEqual([
+      { path: "a.tex", originalPath: null, kind: "modified" },
+    ]);
+  });
+
+  it("returns an empty list for empty output", () => {
+    expect(parseNameStatus("", "")).toEqual([]);
+  });
+});
