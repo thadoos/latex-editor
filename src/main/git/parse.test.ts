@@ -68,6 +68,35 @@ describe("parseStatusV2", () => {
     expect(parseStatusV2(status(`# branch.oid ${H}`), "").hasCommits).toBe(true);
   });
 
+  it("parses upstream and ahead/behind", () => {
+    const result = parseStatusV2(
+      status("# branch.head main", "# branch.upstream origin/main", "# branch.ab +2 -1"),
+      "",
+    );
+    expect(result.upstream).toBe("origin/main");
+    expect(result.ahead).toBe(2);
+    expect(result.behind).toBe(1);
+  });
+
+  it("no upstream gives null and zero counts", () => {
+    const result = parseStatusV2(status("# branch.head main"), "");
+    expect(result.upstream).toBeNull();
+    expect(result.ahead).toBe(0);
+    expect(result.behind).toBe(0);
+  });
+
+  it("ahead only", () => {
+    const result = parseStatusV2(status("# branch.upstream origin/main", "# branch.ab +3 -0"), "");
+    expect(result.ahead).toBe(3);
+    expect(result.behind).toBe(0);
+  });
+
+  it("behind only", () => {
+    const result = parseStatusV2(status("# branch.upstream origin/main", "# branch.ab +0 -4"), "");
+    expect(result.ahead).toBe(0);
+    expect(result.behind).toBe(4);
+  });
+
   it("keeps paths with spaces, unicode and a leading dash", () => {
     const result = parseStatusV2(
       status(entry(".M", "my file ü.tex"), "? -dash.tex", entry(".M", "dir/-x y")),

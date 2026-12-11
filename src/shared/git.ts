@@ -10,8 +10,30 @@ export interface GitChange {
 export interface GitRepoStatus {
   readonly branch: string | null;
   readonly hasCommits: boolean;
+  readonly upstream: string | null;
+  readonly ahead: number;
+  readonly behind: number;
   readonly staged: readonly GitChange[];
   readonly unstaged: readonly GitChange[];
+}
+
+export interface GitBranches {
+  readonly current: string | null;
+  readonly local: readonly string[];
+  readonly remote: readonly string[];
+}
+
+export interface GitRemote {
+  readonly name: string;
+  readonly url: string;
+}
+
+export type GitLineChangeKind = "added" | "modified" | "deleted";
+
+export interface GitLineChange {
+  readonly kind: GitLineChangeKind;
+  readonly startLine: number;
+  readonly endLine: number;
 }
 
 export type GitState =

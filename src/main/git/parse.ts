@@ -3,6 +3,9 @@ import type { GitChange, GitChangeKind, GitCommit, GitCommitFile } from "../../s
 export interface ParsedStatus {
   readonly branch: string | null;
   readonly hasCommits: boolean;
+  readonly upstream: string | null;
+  readonly ahead: number;
+  readonly behind: number;
   readonly staged: GitChange[];
   readonly unstaged: GitChange[];
 }
@@ -62,6 +65,9 @@ export function parseStatusV2(output: string, prefix: string): ParsedStatus {
   const unstaged: GitChange[] = [];
   let branch: string | null = null;
   let hasCommits = true;
+  let upstream: string | null = null;
+  let ahead = 0;
+  let behind = 0;
   for (let index = 0; index < records.length; index++) {
     const record = records[index] ?? "";
     if (record === "") continue;
@@ -70,6 +76,12 @@ export function parseStatusV2(output: string, prefix: string): ParsedStatus {
       branch = head === "(detached)" ? null : head;
     } else if (record.startsWith("# branch.oid ")) {
       hasCommits = record.slice("# branch.oid ".length) !== "(initial)";
+    } else if (record.startsWith("# branch.upstream ")) {
+      upstream = record.slice("# branch.upstream ".length);
+    } else if (record.startsWith("# branch.ab ")) {
+      const match = /^\+(\d+) -(\d+)$/.exec(record.slice("# branch.ab ".length));
+      ahead = Number(match?.[1] ?? 0);
+      behind = Number(match?.[2] ?? 0);
     } else if (record.startsWith("1 ")) {
       const fields = splitFields(record, 9);
       collect(fields[1] ?? "", fields[8] ?? "", null, prefix, staged, unstaged);
@@ -86,7 +98,7 @@ export function parseStatusV2(output: string, prefix: string): ParsedStatus {
       if (change) unstaged.push(change);
     }
   }
-  return { branch, hasCommits, staged, unstaged };
+  return { branch, hasCommits, upstream, ahead, behind, staged, unstaged };
 }
 
 function collect(

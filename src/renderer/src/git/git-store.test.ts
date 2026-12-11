@@ -4,7 +4,15 @@ import { GitStore, HISTORY_PAGE_SIZE, type GitApi } from "./git-store";
 
 const REPO: GitState = {
   kind: "repo",
-  status: { branch: "main", hasCommits: true, staged: [], unstaged: [] },
+  status: {
+    branch: "main",
+    hasCommits: true,
+    upstream: null,
+    ahead: 0,
+    behind: 0,
+    staged: [],
+    unstaged: [],
+  },
 };
 
 function commit(index: number): GitCommit {
