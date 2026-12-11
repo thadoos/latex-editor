@@ -1,5 +1,12 @@
 import type { LatexAppApi } from "../../../shared/api";
-import type { GitActionResult, GitCommit, GitCommitFile, GitState } from "../../../shared/git";
+import type {
+  GitActionResult,
+  GitBranches,
+  GitCommit,
+  GitCommitFile,
+  GitRemote,
+  GitState,
+} from "../../../shared/git";
 
 export type GitApi = Pick<
   LatexAppApi,
@@ -13,8 +20,19 @@ export type GitApi = Pick<
   | "gitCommit"
   | "gitLog"
   | "gitCommitFiles"
+  | "gitFetch"
+  | "gitPull"
+  | "gitPush"
+  | "gitSync"
+  | "gitSwitchBranch"
+  | "gitCreateBranch"
+  | "gitAddRemote"
+  | "gitBranches"
+  | "gitRemotes"
   | "onGitChanged"
 >;
+
+export type GitSyncOperation = "fetch" | "pull" | "push" | "sync";
 
 export type GitSegment = "changes" | "history";
 
@@ -29,6 +47,9 @@ export interface GitStoreSnapshot {
   readonly selectedCommit: string | null;
   readonly commitFiles: readonly GitCommitFile[];
   readonly commitFilesLoading: boolean;
+  readonly branches: GitBranches | null;
+  readonly remotes: readonly GitRemote[];
+  readonly syncing: GitSyncOperation | null;
 }
 
 export const HISTORY_PAGE_SIZE = 100;
@@ -49,6 +70,9 @@ export class GitStore {
     selectedCommit: null,
     commitFiles: [],
     commitFilesLoading: false,
+    branches: null,
+    remotes: [],
+    syncing: null,
   };
   readonly #listeners = new Set<() => void>();
   readonly #unsubscribe: () => void;
@@ -114,6 +138,58 @@ export class GitStore {
     return ok;
   }
 
+  fetch(): Promise<boolean> {
+    return this.#network("fetch", () => this.api.gitFetch());
+  }
+
+  pull(): Promise<boolean> {
+    return this.#network("pull", () => this.api.gitPull());
+  }
+
+  push(): Promise<boolean> {
+    return this.#network("push", () => this.api.gitPush());
+  }
+
+  sync(): Promise<boolean> {
+    return this.#network("sync", () => this.api.gitSync());
+  }
+
+  async loadBranches(): Promise<void> {
+    try {
+      const branches = await this.api.gitBranches();
+      this.#set({ branches });
+    } catch (error) {
+      this.#set({ error: messageOf(error) });
+    }
+  }
+
+  async loadRemotes(): Promise<void> {
+    try {
+      const remotes = await this.api.gitRemotes();
+      this.#set({ remotes });
+    } catch (error) {
+      this.#set({ error: messageOf(error) });
+    }
+  }
+
+  async switchBranch(name: string): Promise<boolean> {
+    const ok = await this.#act(() => this.api.gitSwitchBranch(name));
+    await this.#reloadAfterBranchChange();
+    return ok;
+  }
+
+  async createBranch(name: string): Promise<boolean> {
+    const ok = await this.#act(() => this.api.gitCreateBranch(name));
+    await this.#reloadAfterBranchChange();
+    return ok;
+  }
+
+  async addRemote(name: string, url: string): Promise<boolean> {
+    const ok = await this.#act(() => this.api.gitAddRemote(name, url));
+    await this.loadRemotes();
+    return ok;
+  }
+
   async loadHistory(reset: boolean): Promise<void> {
     const request = ++this.#historyRequest;
     const { historyPath, commits } = this.#snapshot;
@@ -173,9 +249,47 @@ export class GitStore {
 
   async #handleExternalChange(): Promise<void> {
     await this.refresh();
+    await this.#reloadHistory();
+    if (this.#snapshot.branches !== null) await this.loadBranches();
+  }
+
+  async #reloadHistory(): Promise<void> {
     if (this.#snapshot.segment === "history" || this.#snapshot.commits.length > 0) {
       await this.loadHistory(true);
     }
+  }
+
+  async #reloadAfterBranchChange(): Promise<void> {
+    await this.loadBranches();
+    await this.#reloadHistory();
+  }
+
+  async #network(
+    operation: GitSyncOperation,
+    action: () => Promise<GitActionResult>,
+  ): Promise<boolean> {
+    if (this.#snapshot.syncing !== null) return false;
+    this.#set({ syncing: operation, error: null });
+    let ok = false;
+    try {
+      const result = await action();
+      if (result.ok) {
+        ok = true;
+      } else {
+        this.#set({ error: result.message });
+      }
+    } catch (error) {
+      this.#set({ error: messageOf(error) });
+    } finally {
+      try {
+        await this.refresh();
+        await this.loadBranches();
+        await this.#reloadHistory();
+      } finally {
+        this.#set({ syncing: null });
+      }
+    }
+    return ok;
   }
 
   async #act(action: () => Promise<GitActionResult>): Promise<boolean> {

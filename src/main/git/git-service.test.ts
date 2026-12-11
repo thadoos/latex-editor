@@ -44,6 +44,25 @@ describe("GitService", () => {
     service.close();
   });
 
+  it("branch, remote and sync mutations trigger notify and listings do not", async () => {
+    const notify = vi.fn();
+    const { service } = await makeService(notify);
+    expect((await service.createBranch("feature/x")).ok).toBe(true);
+    expect((await service.addRemote("origin", "/nonexistent.git")).ok).toBe(true);
+    expect((await service.fetch()).ok).toBe(false);
+    await sleep(80);
+    expect(notify).toHaveBeenCalled();
+    notify.mockClear();
+    expect((await service.branches()).current).toBe("feature/x");
+    expect(await service.remotes()).toEqual([{ name: "origin", url: "/nonexistent.git" }]);
+    expect(await service.lineChanges("a.tex")).toEqual([
+      { kind: "added", startLine: 1, endLine: 1 },
+    ]);
+    await sleep(80);
+    expect(notify).not.toHaveBeenCalled();
+    service.close();
+  });
+
   it("close cancels a pending notify", async () => {
     const notify = vi.fn();
     const { service } = await makeService(notify);

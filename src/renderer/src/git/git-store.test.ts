@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { GitCommit, GitState } from "../../../shared/git";
+import type { GitBranches, GitCommit, GitRemote, GitState } from "../../../shared/git";
 import { GitStore, HISTORY_PAGE_SIZE, type GitApi } from "./git-store";
 
 const REPO: GitState = {
@@ -14,6 +14,9 @@ const REPO: GitState = {
     unstaged: [],
   },
 };
+
+const BRANCHES: GitBranches = { current: "main", local: ["main"], remote: ["origin/main"] };
+const REMOTE: GitRemote = { name: "origin", url: "/tmp/origin.git" };
 
 function commit(index: number): GitCommit {
   return {
@@ -40,6 +43,15 @@ function makeApi(overrides: Partial<GitApi> = {}) {
     gitCommit: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitLog: vi.fn(() => Promise.resolve([])),
     gitCommitFiles: vi.fn(() => Promise.resolve([])),
+    gitFetch: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitPull: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitPush: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitSync: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitSwitchBranch: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitCreateBranch: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitAddRemote: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitBranches: vi.fn(() => Promise.resolve(BRANCHES)),
+    gitRemotes: vi.fn(() => Promise.resolve([REMOTE])),
     onGitChanged: vi.fn((listener: () => void) => {
       changed = listener;
       return () => undefined;
@@ -153,5 +165,91 @@ describe("GitStore", () => {
     await settle();
     expect(api.gitState).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().state).toEqual(REPO);
+  });
+
+  it("sync sets syncing and clears it on success", async () => {
+    let resolve: (value: { ok: true }) => void = () => undefined;
+    const { api } = makeApi({
+      gitSync: vi.fn(
+        () =>
+          new Promise<{ ok: true }>((done) => {
+            resolve = done;
+          }),
+      ),
+    });
+    const store = new GitStore(api);
+    const pending = store.sync();
+    expect(store.getSnapshot().syncing).toBe("sync");
+    resolve({ ok: true });
+    expect(await pending).toBe(true);
+    expect(store.getSnapshot().syncing).toBeNull();
+    expect(store.getSnapshot().error).toBeNull();
+    expect(api.gitState).toHaveBeenCalledTimes(1);
+  });
+
+  it("a rejected api call still clears syncing and sets error", async () => {
+    const { api } = makeApi({ gitPush: vi.fn(() => Promise.reject(new Error("ipc down"))) });
+    const store = new GitStore(api);
+    expect(await store.push()).toBe(false);
+    expect(store.getSnapshot().syncing).toBeNull();
+    expect(store.getSnapshot().error).toBe("ipc down");
+  });
+
+  it("a failed result sets the error message", async () => {
+    const { api } = makeApi({
+      gitPull: vi.fn(() => Promise.resolve({ ok: false as const, message: "Can't fast-forward." })),
+    });
+    const store = new GitStore(api);
+    expect(await store.pull()).toBe(false);
+    expect(store.getSnapshot().error).toBe("Can't fast-forward.");
+    expect(store.getSnapshot().syncing).toBeNull();
+  });
+
+  it("second network action is ignored while syncing", async () => {
+    let resolve: (value: { ok: true }) => void = () => undefined;
+    const { api } = makeApi({
+      gitFetch: vi.fn(
+        () =>
+          new Promise<{ ok: true }>((done) => {
+            resolve = done;
+          }),
+      ),
+    });
+    const store = new GitStore(api);
+    const first = store.fetch();
+    expect(await store.push()).toBe(false);
+    expect(api.gitPush).not.toHaveBeenCalled();
+    resolve({ ok: true });
+    await first;
+    expect(store.getSnapshot().syncing).toBeNull();
+  });
+
+  it("switchBranch refreshes status and branches", async () => {
+    const { api } = makeApi();
+    const store = new GitStore(api);
+    expect(await store.switchBranch("dev")).toBe(true);
+    expect(api.gitSwitchBranch).toHaveBeenCalledWith("dev");
+    expect(api.gitState).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().branches).toEqual(BRANCHES);
+  });
+
+  it("createBranch failure sets error and still reloads branches", async () => {
+    const { api } = makeApi({
+      gitCreateBranch: vi.fn(() =>
+        Promise.resolve({ ok: false as const, message: "Invalid branch name" }),
+      ),
+    });
+    const store = new GitStore(api);
+    expect(await store.createBranch("a b")).toBe(false);
+    expect(store.getSnapshot().error).toBe("Invalid branch name");
+    expect(store.getSnapshot().branches).toEqual(BRANCHES);
+  });
+
+  it("addRemote reloads remotes", async () => {
+    const { api } = makeApi();
+    const store = new GitStore(api);
+    expect(await store.addRemote("origin", "/tmp/origin.git")).toBe(true);
+    expect(api.gitAddRemote).toHaveBeenCalledWith("origin", "/tmp/origin.git");
+    expect(store.getSnapshot().remotes).toEqual([REMOTE]);
   });
 });

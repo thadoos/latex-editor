@@ -1,9 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type {
   GitActionResult,
+  GitBranches,
   GitCommit,
   GitCommitFile,
   GitDiffSides,
+  GitLineChange,
+  GitRemote,
   GitState,
 } from "../shared/git";
 import {
@@ -152,6 +155,20 @@ const api: LatexAppApi = {
     ipcRenderer.invoke(IpcChannel.gitCommitFiles, hash) as Promise<GitCommitFile[]>,
   gitDiffSides: (target) =>
     ipcRenderer.invoke(IpcChannel.gitDiffSides, target) as Promise<GitDiffSides>,
+  gitFetch: () => ipcRenderer.invoke(IpcChannel.gitFetch) as Promise<GitActionResult>,
+  gitPull: () => ipcRenderer.invoke(IpcChannel.gitPull) as Promise<GitActionResult>,
+  gitPush: () => ipcRenderer.invoke(IpcChannel.gitPush) as Promise<GitActionResult>,
+  gitSync: () => ipcRenderer.invoke(IpcChannel.gitSync) as Promise<GitActionResult>,
+  gitSwitchBranch: (name) =>
+    ipcRenderer.invoke(IpcChannel.gitSwitchBranch, name) as Promise<GitActionResult>,
+  gitCreateBranch: (name) =>
+    ipcRenderer.invoke(IpcChannel.gitCreateBranch, name) as Promise<GitActionResult>,
+  gitAddRemote: (name, url) =>
+    ipcRenderer.invoke(IpcChannel.gitAddRemote, name, url) as Promise<GitActionResult>,
+  gitBranches: () => ipcRenderer.invoke(IpcChannel.gitBranches) as Promise<GitBranches>,
+  gitRemotes: () => ipcRenderer.invoke(IpcChannel.gitRemotes) as Promise<GitRemote[]>,
+  gitLineChanges: (path) =>
+    ipcRenderer.invoke(IpcChannel.gitLineChanges, path) as Promise<GitLineChange[]>,
   onGitChanged: (listener) =>
     subscribe(IpcChannel.gitChanged, () => {
       listener();

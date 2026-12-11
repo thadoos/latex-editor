@@ -442,6 +442,34 @@ export function registerIpc({
     return requireGit().diffSides(parsed);
   });
 
+  handle(IpcChannel.gitFetch, () => requireGit().fetch());
+
+  handle(IpcChannel.gitPull, () => requireGit().pull());
+
+  handle(IpcChannel.gitPush, () => requireGit().push());
+
+  handle(IpcChannel.gitSync, () => requireGit().sync());
+
+  handle(IpcChannel.gitSwitchBranch, (_event, name) =>
+    requireGit().switchBranch(requireString(name, "name")),
+  );
+
+  handle(IpcChannel.gitCreateBranch, (_event, name) =>
+    requireGit().createBranch(requireString(name, "name")),
+  );
+
+  handle(IpcChannel.gitAddRemote, (_event, name, url) =>
+    requireGit().addRemote(requireString(name, "name"), requireString(url, "url")),
+  );
+
+  handle(IpcChannel.gitBranches, () => requireGit().branches());
+
+  handle(IpcChannel.gitRemotes, () => requireGit().remotes());
+
+  handle(IpcChannel.gitLineChanges, (_event, path) =>
+    requireGit().lineChanges(requireString(path, "path")),
+  );
+
   handle(IpcChannel.getTexStatus, () => texManager.status);
 
   handle(IpcChannel.getUpdateStatus, () => updater().status);

@@ -1,10 +1,13 @@
 import type {
   GitActionResult,
+  GitBranches,
   GitCommit,
   GitCommitFile,
   GitDiffSides,
   GitDiffTarget,
+  GitLineChange,
   GitLogRequest,
+  GitRemote,
   GitState,
 } from "../../shared/git";
 import type { GitRepository } from "./repository";
@@ -85,6 +88,46 @@ export class GitService {
 
   diffSides(target: GitDiffTarget): Promise<GitDiffSides> {
     return this.#repository.diffSides(target);
+  }
+
+  fetch(): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.fetch());
+  }
+
+  pull(): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.pull());
+  }
+
+  push(): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.push());
+  }
+
+  sync(): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.sync());
+  }
+
+  switchBranch(name: string): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.switchBranch(name));
+  }
+
+  createBranch(name: string): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.createBranch(name));
+  }
+
+  addRemote(name: string, url: string): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.addRemote(name, url));
+  }
+
+  branches(): Promise<GitBranches> {
+    return this.#repository.branches();
+  }
+
+  remotes(): Promise<GitRemote[]> {
+    return this.#repository.remotes();
+  }
+
+  lineChanges(path: string): Promise<GitLineChange[]> {
+    return this.#repository.lineChanges(path);
   }
 
   async #mutate(action: () => Promise<GitActionResult>): Promise<GitActionResult> {

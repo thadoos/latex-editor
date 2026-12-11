@@ -1,10 +1,13 @@
 import type {
   GitActionResult,
+  GitBranches,
   GitCommit,
   GitCommitFile,
   GitDiffSides,
   GitDiffTarget,
+  GitLineChange,
   GitLogRequest,
+  GitRemote,
   GitState,
 } from "./git";
 
@@ -243,6 +246,16 @@ export interface LatexAppApi {
   gitLog(request: GitLogRequest): Promise<readonly GitCommit[]>;
   gitCommitFiles(hash: string): Promise<readonly GitCommitFile[]>;
   gitDiffSides(target: GitDiffTarget): Promise<GitDiffSides>;
+  gitFetch(): Promise<GitActionResult>;
+  gitPull(): Promise<GitActionResult>;
+  gitPush(): Promise<GitActionResult>;
+  gitSync(): Promise<GitActionResult>;
+  gitSwitchBranch(name: string): Promise<GitActionResult>;
+  gitCreateBranch(name: string): Promise<GitActionResult>;
+  gitAddRemote(name: string, url: string): Promise<GitActionResult>;
+  gitBranches(): Promise<GitBranches>;
+  gitRemotes(): Promise<readonly GitRemote[]>;
+  gitLineChanges(path: string): Promise<readonly GitLineChange[]>;
   onGitChanged(listener: () => void): Unsubscribe;
   getSettings(): Promise<AppSettings>;
   updateSettings(
@@ -315,6 +328,16 @@ export const IpcChannel = {
   gitLog: "git:log",
   gitCommitFiles: "git:commit-files",
   gitDiffSides: "git:diff-sides",
+  gitFetch: "git:fetch",
+  gitPull: "git:pull",
+  gitPush: "git:push",
+  gitSync: "git:sync",
+  gitSwitchBranch: "git:switch-branch",
+  gitCreateBranch: "git:create-branch",
+  gitAddRemote: "git:add-remote",
+  gitBranches: "git:branches",
+  gitRemotes: "git:remotes",
+  gitLineChanges: "git:line-changes",
   gitChanged: "git:changed",
   flushRequest: "app:flush-request",
   flushDone: "app:flush-done",
