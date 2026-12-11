@@ -13,6 +13,12 @@ const PATHS = {
   history: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2",
   copy: "M9 9h11v11H9ZM5 15V5a1 1 0 0 1 1-1h10",
   commit: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 12h6M15 12h6",
+  chevronDown: "m6 9 6 6 6-6",
+  sync: "m21 16-4 4-4-4M17 20V4M3 8l4-4 4 4M7 4v16",
+  fetch: "M12 13v8l-4-4M12 21l4-4M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284",
+  arrowDown: "M12 5v14M19 12l-7 7-7-7",
+  arrowUp: "M12 19V5M5 12l7-7 7 7",
+  spinner: "M21 12a9 9 0 1 1-6.219-8.56",
 } as const;
 
 export type GitIconName = keyof typeof PATHS;

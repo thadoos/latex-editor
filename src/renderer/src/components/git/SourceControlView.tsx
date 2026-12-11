@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useGit, useGitSnapshot } from "../../git/git-context";
 import type { GitSegment } from "../../git/git-store";
 import { Dialog } from "../Dialog";
 import { Segmented } from "../Segmented";
+import { BranchPicker } from "./BranchPicker";
 import { ChangeRow } from "./ChangeRow";
 import { ChangeSection } from "./ChangeSection";
 import { CommitBox } from "./CommitBox";
 import { GitEmptyState } from "./GitEmptyState";
 import { GitIcon, type GitIconName } from "./GitIcons";
 import { HistoryView } from "./HistoryView";
+import { SyncButton } from "./SyncButton";
 
 const SEGMENTS = [
   { value: "changes", label: "Changes" },
@@ -41,6 +43,11 @@ export function SourceControlView() {
   const git = useGit();
   const { state, busy, error, segment } = useGitSnapshot();
   const [confirmingDiscardAll, setConfirmingDiscardAll] = useState(false);
+  const isRepo = state?.kind === "repo";
+
+  useEffect(() => {
+    if (isRepo) void git.loadRemotes();
+  }, [git, isRepo]);
 
   if (state === null) {
     return <div className="scm" aria-busy="true" />;
@@ -90,10 +97,14 @@ export function SourceControlView() {
   return (
     <div className="scm">
       <div className="scm-header">
-        <div className="scm-header__branch" title={status.branch ?? "Detached HEAD"}>
-          <GitIcon name="branch" size={14} />
-          <span className="scm-header__name">{status.branch ?? "Detached HEAD"}</span>
-        </div>
+        <BranchPicker current={status.branch} />
+        <SyncButton
+          branch={status.branch}
+          hasCommits={status.hasCommits}
+          upstream={status.upstream}
+          ahead={status.ahead}
+          behind={status.behind}
+        />
         <button
           type="button"
           className="tree__action"

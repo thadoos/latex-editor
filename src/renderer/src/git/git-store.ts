@@ -250,6 +250,7 @@ export class GitStore {
   async #handleExternalChange(): Promise<void> {
     await this.refresh();
     await this.#reloadHistory();
+    await this.loadRemotes();
     if (this.#snapshot.branches !== null) await this.loadBranches();
   }
 
