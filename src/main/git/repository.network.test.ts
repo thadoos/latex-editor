@@ -255,4 +255,61 @@ describe("GitRepository network operations", () => {
     for (const result of results) expect(result.ok).toBe(false);
     expect(await exists(marker)).toBe(false);
   });
+
+  describe("repository-defined commands", () => {
+    async function blockedCase(configure: (work: string, marker: string) => void) {
+      const { work } = await makeConnected();
+      const markerDir = await makeProject({});
+      const marker = join(markerDir, "pwned");
+      configure(work, marker);
+      const repo = await GitRepository.open(work);
+      const results = [await repo.fetch(), await repo.pull(), await repo.push(), await repo.sync()];
+      return { results, marker };
+    }
+
+    it("blocks all network operations when core.sshCommand is set locally", async () => {
+      const { results, marker } = await blockedCase((work, file) => {
+        git(work, "remote", "set-url", "origin", "ssh://example.invalid/repo.git");
+        git(work, "config", "--local", "core.sshCommand", `touch ${file}`);
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("core.sshcommand");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
+
+    it("blocks all network operations when remote.origin.uploadpack is set locally", async () => {
+      const { results, marker } = await blockedCase((work, file) => {
+        git(work, "config", "--local", "remote.origin.uploadpack", `touch ${file}`);
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("remote.origin.uploadpack");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
+
+    it("blocks remote.<name>.receivepack and keeps the remote name case", async () => {
+      const { results, marker } = await blockedCase((work, file) => {
+        git(work, "remote", "add", "Up.Stream", "/nonexistent.git");
+        git(work, "config", "--local", "remote.Up.Stream.receivepack", `touch ${file}`);
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("remote.Up.Stream.receivepack");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
+
+    it("does not block a local credential.helper or ordinary config", async () => {
+      const { work, other } = await makeConnected();
+      git(work, "config", "--local", "credential.helper", "store");
+      git(work, "config", "--local", "pull.rebase", "false");
+      await pushFromOther(other, "b.tex", "two\n");
+      const repo = await GitRepository.open(work);
+      expect(await repo.fetch()).toEqual({ ok: true });
+      expect(await repo.sync()).toEqual({ ok: true });
+    });
+  });
 });

@@ -33,6 +33,8 @@ const LOG_FORMAT = "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e";
 const NO_REMOTE_MESSAGE = "No remote configured.";
 const LOCAL_REF_PREFIX = "refs/heads/";
 const REMOTE_REF_PREFIX = "refs/remotes/";
+const COMMAND_KEY_PATTERN =
+  /^(core\.sshcommand|core\.gitproxy|remote\..+\.(uploadpack|receivepack))$/i;
 const HASH_PATTERN = /^[0-9a-fA-F]{4,64}$/;
 const IDENTITY_MARKERS = [
   "Please tell me who you are",
@@ -211,12 +213,29 @@ export class GitRepository {
     args: readonly string[],
   ): Promise<GitActionResult> {
     try {
+      const blocked = await this.#blockedByLocalCommand();
+      if (blocked !== null) return { ok: false, message: blocked };
       const result = await this.#git(args, { network: true });
       if (result.exitCode === 0) return { ok: true };
       return { ok: false, message: mapGitError(operation, result.stderr, result.timedOut) };
     } catch (error) {
       return isMissingGit(error) ? { ok: false, message: "Git is not installed" } : failure(error);
     }
+  }
+
+  async #blockedByLocalCommand(): Promise<string | null> {
+    const result = await this.#git(
+      ["config", "--local", "--null", "--get-regexp", "sshcommand|gitproxy|uploadpack|receivepack"],
+      { readOnly: true },
+    );
+    if (result.exitCode !== 0) return null;
+    for (const entry of result.stdout.toString("utf8").split("\0")) {
+      const key = entry.split("\n")[0] ?? "";
+      if (COMMAND_KEY_PATTERN.test(key)) {
+        return `This repository's .git/config sets a custom command (${key}). Network operations are blocked; remove it from .git/config if you trust it.`;
+      }
+    }
+    return null;
   }
 
   async #remoteNames(): Promise<string[]> {
