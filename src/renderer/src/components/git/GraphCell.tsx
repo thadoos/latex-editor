@@ -6,10 +6,11 @@ export const MAX_LANES = 6;
 const PALETTE_SIZE = 6;
 const CENTER = ROW_HEIGHT / 2;
 const DOT_RADIUS = 4.5;
-const HEAD_RING_RADIUS = 8;
+const HEAD_HALO_RADIUS = 9;
+export const GRAPH_INSET = 8;
 
 function laneX(lane: number): number {
-  return Math.min(lane, MAX_LANES - 1) * LANE_WIDTH + LANE_WIDTH / 2;
+  return GRAPH_INSET + Math.min(lane, MAX_LANES - 1) * LANE_WIDTH + LANE_WIDTH / 2;
 }
 
 function laneClass(lane: number): string {
@@ -25,7 +26,7 @@ function curve(fromX: number, fromY: number, toX: number, toY: number): string {
 }
 
 export function graphWidth(laneCount: number): number {
-  return Math.min(Math.max(laneCount, 1), MAX_LANES) * LANE_WIDTH;
+  return GRAPH_INSET + Math.min(Math.max(laneCount, 1), MAX_LANES) * LANE_WIDTH;
 }
 
 interface Segment {
@@ -86,13 +87,12 @@ export function GraphCell({ row, laneCount, head }: GraphCellProps) {
       ))}
       {head && (
         <circle
-          className={`${laneClass(row.lane)} graph__ring`}
+          className={laneClass(row.lane)}
           cx={laneX(row.lane)}
           cy={CENTER}
-          r={HEAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
+          r={HEAD_HALO_RADIUS}
+          fill="currentColor"
+          fillOpacity="0.22"
         />
       )}
       <circle

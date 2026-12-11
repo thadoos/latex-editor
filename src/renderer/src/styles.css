@@ -3061,10 +3061,6 @@ input {
   height: auto;
 }
 
-.graph__ring {
-  opacity: 0.4;
-}
-
 .graph__lane--0 {
   color: var(--accent);
 }
