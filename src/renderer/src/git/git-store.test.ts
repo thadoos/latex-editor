@@ -113,6 +113,18 @@ describe("GitStore", () => {
       path: "a.tex",
     });
     expect(store.getSnapshot().historyPath).toBe("a.tex");
+    expect(store.getSnapshot().segment).toBe("history");
+  });
+
+  it("setSegment loads history the first time History is shown", async () => {
+    const { api } = makeApi({ gitLog: vi.fn(() => Promise.resolve([commit(1)])) });
+    const store = new GitStore(api);
+    await store.setSegment("history");
+    expect(store.getSnapshot().segment).toBe("history");
+    expect(store.getSnapshot().commits).toHaveLength(1);
+    await store.setSegment("changes");
+    await store.setSegment("history");
+    expect(api.gitLog).toHaveBeenCalledTimes(1);
   });
 
   it("selectCommit loads the commit files", async () => {

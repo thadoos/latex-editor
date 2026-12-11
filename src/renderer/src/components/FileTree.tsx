@@ -179,6 +179,12 @@ function TreeLevel({ nodes, depth, parentDir, context }: TreeLevelProps) {
                 !isDirectory && !openable ? "tree__row--inert" : "",
                 isDirectory && context.dropDir === node.path ? "tree__row--drop" : "",
               ].join(" ")}
+              onContextMenu={(event) => {
+                if (!isDirectory) {
+                  event.preventDefault();
+                  void window.latexApp.showFileMenu(node.path);
+                }
+              }}
             >
               <button
                 type="button"

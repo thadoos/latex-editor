@@ -15,7 +15,7 @@ import { TexSetup } from "./components/TexSetup";
 import { Toolbar } from "./components/Toolbar";
 import { UpdateToast } from "./components/UpdateToast";
 import { Welcome } from "./components/Welcome";
-import { GitContext } from "./git/git-context";
+import { GitContext, useGit } from "./git/git-context";
 import { useProjectGitStore } from "./git/use-project-git-store";
 import { paneRegistry } from "./panes/pane-registry";
 import { DEFAULT_LAYOUT } from "./workspace/workspace";
@@ -67,6 +67,7 @@ function ConflictBanner() {
 
 function ProjectWorkspace() {
   const workspace = useWorkspace();
+  const git = useGit();
   const { layout, error, settings, dialog } = useWorkspaceSnapshot();
   const shellRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<number | null>(null);
@@ -93,6 +94,14 @@ function ProjectWorkspace() {
   };
 
   useEffect(() => cancelHide, []);
+  useEffect(
+    () =>
+      window.latexApp.onFileHistoryRequested((path) => {
+        workspace.showSidebarView("git");
+        void git.showFileHistory(path);
+      }),
+    [workspace, git],
+  );
   const contentRef = useRef<HTMLElement>(null);
   const showEditor = layout.viewMode !== "preview";
   const showPreview = layout.viewMode !== "source";

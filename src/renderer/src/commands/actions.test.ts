@@ -47,6 +47,7 @@ const WELCOME: WorkspaceSnapshot = {
   layout: DEFAULT_LAYOUT,
   dialog: null,
   tabSwitcher: null,
+  sidebarView: "files",
 };
 
 const EDITING: WorkspaceSnapshot = {

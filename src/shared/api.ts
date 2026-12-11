@@ -191,6 +191,8 @@ export interface LatexAppApi {
   openProject(root?: string): Promise<ProjectInfo | null>;
   showRecentProjectMenu(root: string): Promise<void>;
   onRecentProjectsChanged(listener: () => void): Unsubscribe;
+  showFileMenu(path: string): Promise<void>;
+  onFileHistoryRequested(listener: (path: string) => void): Unsubscribe;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string, baseText: string | null): Promise<SaveResult>;
   setActiveFile(path: string | null): void;
@@ -263,6 +265,8 @@ export const IpcChannel = {
   openProject: "project:open",
   showRecentProjectMenu: "project:recent-menu",
   recentProjectsChanged: "project:recents-changed",
+  showFileMenu: "file:menu",
+  fileHistoryRequested: "file:history-requested",
   readFile: "file:read",
   readPdfFile: "file:read-pdf",
   createEntry: "file:create",

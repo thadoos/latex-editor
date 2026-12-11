@@ -16,7 +16,10 @@ export type GitApi = Pick<
   | "onGitChanged"
 >;
 
+export type GitSegment = "changes" | "history";
+
 export interface GitStoreSnapshot {
+  readonly segment: GitSegment;
   readonly state: GitState | null;
   readonly busy: boolean;
   readonly error: string | null;
@@ -25,6 +28,7 @@ export interface GitStoreSnapshot {
   readonly historyPath: string | null;
   readonly selectedCommit: string | null;
   readonly commitFiles: readonly GitCommitFile[];
+  readonly commitFilesLoading: boolean;
 }
 
 export const HISTORY_PAGE_SIZE = 100;
@@ -35,6 +39,7 @@ function messageOf(error: unknown): string {
 
 export class GitStore {
   #snapshot: GitStoreSnapshot = {
+    segment: "changes",
     state: null,
     busy: false,
     error: null,
@@ -43,6 +48,7 @@ export class GitStore {
     historyPath: null,
     selectedCommit: null,
     commitFiles: [],
+    commitFilesLoading: false,
   };
   readonly #listeners = new Set<() => void>();
   readonly #unsubscribe: () => void;
@@ -102,7 +108,7 @@ export class GitStore {
 
   async commit(message: string): Promise<boolean> {
     const ok = await this.#act(() => this.api.gitCommit(message));
-    if (ok && this.#snapshot.commits.length > 0) {
+    if (ok && (this.#snapshot.segment === "history" || this.#snapshot.commits.length > 0)) {
       await this.loadHistory(true);
     }
     return ok;
@@ -128,23 +134,36 @@ export class GitStore {
     }
   }
 
+  async setSegment(segment: GitSegment): Promise<void> {
+    this.#set({ segment });
+    if (segment === "history" && this.#snapshot.commits.length === 0) {
+      await this.loadHistory(true);
+    }
+  }
+
   async showFileHistory(path: string | null): Promise<void> {
     this.#commitFilesRequest += 1;
-    this.#set({ historyPath: path, selectedCommit: null, commitFiles: [] });
+    this.#set({
+      segment: path === null ? this.#snapshot.segment : "history",
+      historyPath: path,
+      selectedCommit: null,
+      commitFiles: [],
+      commitFilesLoading: false,
+    });
     await this.loadHistory(true);
   }
 
   async selectCommit(hash: string | null): Promise<void> {
     const request = ++this.#commitFilesRequest;
-    this.#set({ selectedCommit: hash, commitFiles: [] });
+    this.#set({ selectedCommit: hash, commitFiles: [], commitFilesLoading: hash !== null });
     if (hash === null) return;
     try {
       const files = await this.api.gitCommitFiles(hash);
       if (request !== this.#commitFilesRequest) return;
-      this.#set({ commitFiles: files });
+      this.#set({ commitFiles: files, commitFilesLoading: false });
     } catch (error) {
       if (request !== this.#commitFilesRequest) return;
-      this.#set({ error: messageOf(error) });
+      this.#set({ error: messageOf(error), commitFilesLoading: false });
     }
   }
 
@@ -154,7 +173,7 @@ export class GitStore {
 
   async #handleExternalChange(): Promise<void> {
     await this.refresh();
-    if (this.#snapshot.commits.length > 0) {
+    if (this.#snapshot.segment === "history" || this.#snapshot.commits.length > 0) {
       await this.loadHistory(true);
     }
   }

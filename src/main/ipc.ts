@@ -278,6 +278,25 @@ export function registerIpc({
     menu.popup({ window });
   });
 
+  handle(IpcChannel.showFileMenu, (event, requestedPath) => {
+    const path = requireString(requestedPath, "path");
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window === null || session === null) {
+      return;
+    }
+    const menu = Menu.buildFromTemplate([
+      {
+        label: "Show File History",
+        click: () => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send(IpcChannel.fileHistoryRequested, path);
+          }
+        },
+      },
+    ]);
+    menu.popup({ window });
+  });
+
   handle(IpcChannel.createProject, async (event, templateId) => {
     const id = requireString(templateId, "templateId");
     const root = await chooseDirectory(event.sender, "Choose an Empty Folder for the New Project");

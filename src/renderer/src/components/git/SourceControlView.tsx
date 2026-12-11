@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useGit, useGitSnapshot } from "../../git/git-context";
+import type { GitSegment } from "../../git/git-store";
 import { Dialog } from "../Dialog";
 import { Segmented } from "../Segmented";
 import { ChangeRow } from "./ChangeRow";
@@ -7,8 +8,7 @@ import { ChangeSection } from "./ChangeSection";
 import { CommitBox } from "./CommitBox";
 import { GitEmptyState } from "./GitEmptyState";
 import { GitIcon, type GitIconName } from "./GitIcons";
-
-type Segment = "changes" | "history";
+import { HistoryView } from "./HistoryView";
 
 const SEGMENTS = [
   { value: "changes", label: "Changes" },
@@ -39,8 +39,7 @@ function IconAction({ label, icon, disabled = false, onClick }: IconActionProps)
 
 export function SourceControlView() {
   const git = useGit();
-  const { state, busy, error } = useGitSnapshot();
-  const [segment, setSegment] = useState<Segment>("changes");
+  const { state, busy, error, segment } = useGitSnapshot();
   const [confirmingDiscardAll, setConfirmingDiscardAll] = useState(false);
 
   if (state === null) {
@@ -112,12 +111,14 @@ export function SourceControlView() {
           label="Source control view"
           value={segment}
           options={SEGMENTS}
-          onChange={setSegment}
+          onChange={(next: GitSegment) => {
+            void git.setSegment(next);
+          }}
         />
       </div>
       {error !== null && <ErrorBanner message={error} />}
       {segment === "history" ? (
-        <div className="scm-history" />
+        <HistoryView />
       ) : (
         <>
           <CommitBox stagedCount={status.staged.length} busy={busy} />

@@ -58,7 +58,10 @@ export interface WorkspaceSnapshot {
   readonly layout: ProjectLayout;
   readonly dialog: WorkspaceDialog;
   readonly tabSwitcher: TabSwitcher | null;
+  readonly sidebarView: SidebarView;
 }
+
+export type SidebarView = "files" | "git" | "outline" | "bibliography";
 
 export type WorkspaceDialog =
   | "settings"
@@ -129,6 +132,7 @@ export class Workspace {
     layout: DEFAULT_LAYOUT,
     dialog: null,
     tabSwitcher: null,
+    sidebarView: "files",
   };
   #recentPaths: readonly string[] = [];
   #layoutTimer: ReturnType<typeof setTimeout> | null = null;
@@ -313,6 +317,17 @@ export class Workspace {
   toggleSidebar(): void {
     const collapsed = this.#snapshot.settings?.sidebarCollapsed ?? false;
     void this.updateSettings({ sidebarCollapsed: !collapsed });
+  }
+
+  setSidebarView(view: SidebarView): void {
+    this.#update({ sidebarView: view });
+  }
+
+  showSidebarView(view: SidebarView): void {
+    this.setSidebarView(view);
+    if (this.#snapshot.settings?.sidebarCollapsed === true) {
+      void this.updateSettings({ sidebarCollapsed: false });
+    }
   }
 
   setDialog(dialog: WorkspaceDialog): void {

@@ -2857,3 +2857,294 @@ input {
 .app[data-interface="flat"] .scm-error {
   border-radius: var(--radius);
 }
+
+.scm-history {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.scm-filter {
+  padding: 0 10px 8px;
+}
+
+.scm-filter__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 3px 0 8px;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.scm-filter__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-filter__clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.scm-filter__clear:hover {
+  background: var(--selection);
+}
+
+.scm-filter__clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.scm-commits {
+  margin: 0;
+  padding: 0 6px;
+  list-style: none;
+}
+
+.scm-commit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 48px;
+  padding: 0 6px 0 0;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.scm-commit:hover {
+  background: var(--sidebar-hover);
+}
+
+.scm-commit--selected,
+.scm-commit--selected:hover {
+  background: var(--sidebar-active);
+  box-shadow:
+    0 0 0 1px var(--hairline),
+    0 1px 2px rgb(0 0 0 / 5%);
+}
+
+.scm-commit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.scm-commit:not(:has(.graph)) {
+  padding-left: 10px;
+}
+
+.scm-commit__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.scm-commit__top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scm-commit__subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-commit__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.scm-commit__author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scm-commit__time {
+  flex: none;
+  color: var(--faint);
+}
+
+.scm-commit__time::before {
+  content: "\00b7";
+  margin-right: 6px;
+}
+
+.graph {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.graph--continuation {
+  align-self: stretch;
+  height: auto;
+}
+
+.graph__ring {
+  opacity: 0.4;
+}
+
+.graph__lane--0 {
+  color: var(--accent);
+}
+
+.graph__lane--1 {
+  color: var(--success);
+}
+
+.graph__lane--2 {
+  color: var(--syn-keyword);
+}
+
+.graph__lane--3 {
+  color: var(--warning);
+}
+
+.graph__lane--4 {
+  color: var(--danger);
+}
+
+.graph__lane--5 {
+  color: var(--muted);
+}
+
+.ref-chip {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 76px;
+  padding: 1px 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ref-chip--head {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.ref-chip--tag {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning);
+}
+
+.ref-chip--branch {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+}
+
+.scm-detail {
+  display: flex;
+  padding-bottom: 6px;
+}
+
+.scm-detail__body {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+  padding: 8px 6px 6px 10px;
+  border-radius: var(--radius);
+  background: var(--sidebar-hover);
+}
+
+.scm-detail__subject {
+  margin: 0 0 8px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.scm-detail__meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.scm-detail__meta dt {
+  color: var(--muted);
+}
+
+.scm-detail__meta dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.scm-detail__hash {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.scm-detail__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.scm-detail__files {
+  margin: 0 -2px;
+  padding: 0;
+}
+
+.scm-detail__files .tree__row:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.scm-history__more {
+  align-self: stretch;
+  margin: 6px 10px 12px;
+}
+
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .scm-commit--selected,
+.app[data-interface="flat"] .sidenav:not(.sidenav--floating) .scm-commit--selected:hover {
+  background: var(--hover);
+  box-shadow: none;
+}

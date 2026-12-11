@@ -10,6 +10,7 @@ const PATHS = {
   check: "M20 6 9 17l-5-5",
   close: "M18 6 6 18M6 6l12 12",
   chevron: "m9 6 6 6-6 6",
+  history: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2",
   commit: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 12h6M15 12h6",
 } as const;
 

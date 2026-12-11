@@ -1,11 +1,10 @@
 import { useState } from "react";
+import type { SidebarView } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { FileTree } from "./FileTree";
 import { SourceControlView } from "./git/SourceControlView";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { SidebarToggle } from "./SidebarToggle";
-
-type SidebarView = "files" | "git" | "outline" | "bibliography";
 
 interface ViewTab {
   readonly id: SidebarView;
@@ -126,8 +125,7 @@ export function Sidebar({
   onPointerLeave,
 }: SidebarProps) {
   const workspace = useWorkspace();
-  const { project, dialog } = useWorkspaceSnapshot();
-  const [view, setView] = useState<SidebarView>("files");
+  const { project, dialog, sidebarView: view } = useWorkspaceSnapshot();
 
   if (project === null) {
     return <aside className="sidenav sidenav--empty">Open a folder to start.</aside>;
@@ -185,7 +183,7 @@ export function Sidebar({
             title={item.label}
             className={`segment ${view === item.id ? "segment--active" : ""}`}
             onClick={() => {
-              setView(item.id);
+              workspace.setSidebarView(item.id);
             }}
           >
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
