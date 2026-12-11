@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { access, readFile, rm, writeFile } from "node:fs/promises";
+import { access, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { makeProject } from "../test-support";
 import { GitRepository } from "./repository";
 
@@ -257,11 +257,11 @@ describe("GitRepository network operations", () => {
   });
 
   describe("repository-defined commands", () => {
-    async function blockedCase(configure: (work: string, marker: string) => void) {
+    async function blockedCase(configure: (work: string, marker: string) => void | Promise<void>) {
       const { work } = await makeConnected();
       const markerDir = await makeProject({});
       const marker = join(markerDir, "pwned");
-      configure(work, marker);
+      await configure(work, marker);
       const repo = await GitRepository.open(work);
       const results = [await repo.fetch(), await repo.pull(), await repo.push(), await repo.sync()];
       return { results, marker };
@@ -300,6 +300,90 @@ describe("GitRepository network operations", () => {
         if (!result.ok) expect(result.message).toContain("remote.Up.Stream.receivepack");
       }
       expect(await exists(marker)).toBe(false);
+    });
+
+    it("blocks a sshCommand pulled in through include.path", async () => {
+      const { results, marker } = await blockedCase(async (work, file) => {
+        const evil = join(await makeProject({}), "evil.cfg");
+        await writeFile(evil, `[core]\n\tsshCommand = touch ${file}\n`);
+        git(work, "remote", "set-url", "origin", "ssh://example.invalid/repo.git");
+        git(work, "config", "--local", "include.path", evil);
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("core.sshcommand");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
+
+    it("blocks a sshCommand pulled in through includeIf", async () => {
+      const { results, marker } = await blockedCase(async (work, file) => {
+        const evil = join(await makeProject({}), "evil.cfg");
+        await writeFile(evil, `[core]\n\tsshCommand = touch ${file}\n`);
+        git(work, "remote", "set-url", "origin", "ssh://example.invalid/repo.git");
+        const gitdir = `${await realpath(work)}/.git`;
+        git(work, "config", "--local", `includeIf.gitdir:${gitdir}.path`, evil);
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("core.sshcommand");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
+
+    it("blocks a local core.askPass", async () => {
+      const { results, marker } = await blockedCase((work, file) => {
+        git(work, "config", "--local", "core.askPass", `touch ${file}`);
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("core.askpass");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
+
+    it("blocks a local shell credential.helper", async () => {
+      const { results, marker } = await blockedCase((work, file) => {
+        git(work, "config", "--local", "credential.helper", `!touch ${file}`);
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("credential.helper");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
+
+    it("blocks a local shell credential.<url>.helper", async () => {
+      const { results, marker } = await blockedCase((work, file) => {
+        git(work, "config", "--local", "credential.https://example.com.helper", `!touch ${file}`);
+      });
+      for (const result of results) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain("credential.https://example.com.helper");
+      }
+      expect(await exists(marker)).toBe(false);
+    });
+
+    it("does not block global-scope custom commands", async () => {
+      const { work, other } = await makeConnected();
+      const globalConfig = join(await makeProject({}), "gitconfig");
+      await writeFile(globalConfig, "[core]\n\tsshCommand = ssh\n\taskPass = /bin/true\n");
+      vi.stubEnv("GIT_CONFIG_GLOBAL", globalConfig);
+      try {
+        await pushFromOther(other, "b.tex", "two\n");
+        const repo = await GitRepository.open(work);
+        expect(await repo.fetch()).toEqual({ ok: true });
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("does not block a local plain credential.helper", async () => {
+      const { work } = await makeConnected();
+      git(work, "config", "--local", "credential.helper", "osxkeychain");
+      git(work, "config", "--local", "credential.https://example.com.helper", "/usr/bin/true");
+      const repo = await GitRepository.open(work);
+      expect(await repo.fetch()).toEqual({ ok: true });
     });
 
     it("does not block a local credential.helper or ordinary config", async () => {
