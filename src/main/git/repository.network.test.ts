@@ -4,6 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { makeProject } from "../test-support";
 import { GitRepository } from "./repository";
+import { runGit, type RunGitOptions, type RunGitResult } from "./run-git";
+
+vi.mock("./run-git", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./run-git")>();
+  return { ...actual, runGit: vi.fn(actual.runGit) };
+});
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -378,12 +384,127 @@ describe("GitRepository network operations", () => {
       }
     });
 
-    it("does not block a local plain credential.helper", async () => {
+    it.each([
+      ["osxkeychain", "credential.helper"],
+      ["cache --timeout=3600", "credential.helper"],
+      ["store --file=/home/u/.creds", "credential.https://example.com.helper"],
+      ["", "credential.helper"],
+    ])("allows the local credential helper %j", async (value, key) => {
       const { work } = await makeConnected();
-      git(work, "config", "--local", "credential.helper", "osxkeychain");
-      git(work, "config", "--local", "credential.https://example.com.helper", "/usr/bin/true");
+      git(work, "config", "--local", key, value);
       const repo = await GitRepository.open(work);
       expect(await repo.fetch()).toEqual({ ok: true });
+    });
+
+    it.each(["/tmp/evil", "./evil", "!echo x", "foo", "store; touch x", "cache --timeout=$(id)"])(
+      "blocks the local credential helper %j",
+      async (value) => {
+        const { results, marker } = await blockedCase((work, file) => {
+          git(
+            work,
+            "config",
+            "--local",
+            "credential.helper",
+            value.replace("touch x", `touch ${file}`),
+          );
+        });
+        for (const result of results) {
+          expect(result.ok).toBe(false);
+          if (!result.ok) expect(result.message).toContain("credential.helper");
+        }
+        expect(await exists(marker)).toBe(false);
+      },
+    );
+
+    it.each(["gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program"])(
+      "blocks a local %s",
+      async (key) => {
+        const { results, marker } = await blockedCase((work, file) => {
+          git(work, "config", "--local", key, `touch ${file}`);
+        });
+        for (const result of results) {
+          expect(result.ok).toBe(false);
+          if (!result.ok) expect(result.message).toContain(key);
+        }
+        expect(await exists(marker)).toBe(false);
+      },
+    );
+
+    it("blocks network operations when the repository config is malformed", async () => {
+      const { work } = await makeConnected();
+      const marker = join(await makeProject({}), "pwned");
+      await writeFile(
+        join(work, ".git", "config"),
+        `garbage line\n[core]\n\tsshCommand = touch ${marker}\n`,
+      );
+      const repo = await GitRepository.open(work);
+      const results = [await repo.fetch(), await repo.pull(), await repo.push(), await repo.sync()];
+      for (const result of results) expect(result.ok).toBe(false);
+      expect(await exists(marker)).toBe(false);
+    });
+
+    describe("when the config probe cannot be trusted", () => {
+      const unverified = {
+        ok: false,
+        message:
+          "Could not verify the repository config (git too old or config unreadable). Network operations are blocked.",
+      };
+
+      function isProbe(options: RunGitOptions): boolean {
+        return options.args.includes("--get-regexp");
+      }
+
+      async function runBlocked(probe: (real: Promise<RunGitResult>) => Promise<RunGitResult>) {
+        const { work } = await makeConnected();
+        const actual = await vi.importActual<typeof import("./run-git")>("./run-git");
+        const networkCalls: RunGitOptions[] = [];
+        vi.mocked(runGit).mockImplementation((options) => {
+          if (options.network === true) networkCalls.push(options);
+          const real = actual.runGit(options);
+          return isProbe(options) ? probe(real) : real;
+        });
+        try {
+          const repo = await GitRepository.open(work);
+          const results = [
+            await repo.fetch(),
+            await repo.pull(),
+            await repo.push(),
+            await repo.sync(),
+          ];
+          return { results, networkCalls };
+        } finally {
+          vi.mocked(runGit).mockReset();
+          vi.mocked(runGit).mockImplementation(actual.runGit);
+        }
+      }
+
+      it("blocks on exit code 128", async () => {
+        const { results, networkCalls } = await runBlocked(async (real) => ({
+          ...(await real),
+          exitCode: 128,
+        }));
+        for (const result of results) expect(result).toEqual(unverified);
+        expect(networkCalls).toEqual([]);
+      });
+
+      it("blocks on a timeout", async () => {
+        const { results, networkCalls } = await runBlocked(async (real) => ({
+          ...(await real),
+          exitCode: null,
+          timedOut: true,
+        }));
+        for (const result of results) expect(result).toEqual(unverified);
+        expect(networkCalls).toEqual([]);
+      });
+
+      it("blocks on a spawn error", async () => {
+        const { results, networkCalls } = await runBlocked(async (real) => {
+          await real;
+          throw new Error("spawn failed");
+        });
+        for (const result of results) expect(result).toEqual(unverified);
+        expect(networkCalls).toEqual([]);
+      });
     });
 
     it("does not block a local credential.helper or ordinary config", async () => {

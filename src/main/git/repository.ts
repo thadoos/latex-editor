@@ -34,10 +34,23 @@ const NO_REMOTE_MESSAGE = "No remote configured.";
 const LOCAL_REF_PREFIX = "refs/heads/";
 const REMOTE_REF_PREFIX = "refs/remotes/";
 const COMMAND_KEY_PATTERN =
-  /^(core\.sshcommand|core\.gitproxy|core\.askpass|remote\..+\.(uploadpack|receivepack))$/i;
+  /^(core\.sshcommand|core\.gitproxy|core\.askpass|gpg\.(.+\.)?program|remote\..+\.(uploadpack|receivepack))$/i;
 const CREDENTIAL_HELPER_PATTERN = /^credential\.(.+\.)?helper$/i;
+const ALLOWED_CREDENTIAL_HELPERS = new Set([
+  "store",
+  "cache",
+  "osxkeychain",
+  "manager",
+  "manager-core",
+  "libsecret",
+  "wincred",
+  "netrc",
+]);
+const CREDENTIAL_HELPER_OPTION = /^--[A-Za-z][A-Za-z-]*(=[A-Za-z0-9_./~:-]*)?$/;
+const CONFIG_UNVERIFIED_MESSAGE =
+  "Could not verify the repository config (git too old or config unreadable). Network operations are blocked.";
 const REPO_CONTROLLED_SCOPES = new Set(["local", "worktree", "command"]);
-const SENSITIVE_KEY_REGEXP = "sshcommand|gitproxy|uploadpack|receivepack|askpass|helper";
+const SENSITIVE_KEY_REGEXP = "sshcommand|gitproxy|uploadpack|receivepack|askpass|helper|program";
 const HASH_PATTERN = /^[0-9a-fA-F]{4,64}$/;
 const IDENTITY_MARKERS = [
   "Please tell me who you are",
@@ -71,8 +84,13 @@ function isMissingGit(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
-function isShellCredentialHelper(key: string, value: string): boolean {
-  return CREDENTIAL_HELPER_PATTERN.test(key) && value.trimStart().startsWith("!");
+function isUnsafeCredentialHelper(key: string, value: string): boolean {
+  if (!CREDENTIAL_HELPER_PATTERN.test(key)) return false;
+  const trimmed = value.trim();
+  if (trimmed === "") return false;
+  const [name = "", ...options] = trimmed.split(/\s+/);
+  if (!ALLOWED_CREDENTIAL_HELPERS.has(name)) return true;
+  return !options.every((option) => CREDENTIAL_HELPER_OPTION.test(option));
 }
 
 function failure(error: unknown): GitActionResult {
@@ -231,11 +249,17 @@ export class GitRepository {
   }
 
   async #blockedByLocalCommand(): Promise<string | null> {
-    const result = await this.#git(
-      ["config", "--includes", "--show-scope", "--null", "--get-regexp", SENSITIVE_KEY_REGEXP],
-      { readOnly: true },
-    );
-    if (result.exitCode !== 0) return null;
+    let result: RunGitResult;
+    try {
+      result = await this.#git(
+        ["config", "--includes", "--show-scope", "--null", "--get-regexp", SENSITIVE_KEY_REGEXP],
+        { readOnly: true },
+      );
+    } catch {
+      return CONFIG_UNVERIFIED_MESSAGE;
+    }
+    if (result.exitCode === 1 && !result.timedOut) return null;
+    if (result.exitCode !== 0 || result.timedOut) return CONFIG_UNVERIFIED_MESSAGE;
     const fields = result.stdout.toString("utf8").split("\0");
     for (let index = 0; index + 1 < fields.length; index += 2) {
       const scope = fields[index] ?? "";
@@ -244,7 +268,7 @@ export class GitRepository {
       const separator = entry.indexOf("\n");
       const key = separator === -1 ? entry : entry.slice(0, separator);
       const value = separator === -1 ? "" : entry.slice(separator + 1);
-      if (COMMAND_KEY_PATTERN.test(key) || isShellCredentialHelper(key, value)) {
+      if (COMMAND_KEY_PATTERN.test(key) || isUnsafeCredentialHelper(key, value)) {
         return `This repository's git config sets a custom command (${key}). Network operations are blocked; remove it from the repository config if you trust it.`;
       }
     }
