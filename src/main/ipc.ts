@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
+  app,
   BrowserWindow,
   dialog,
   ipcMain,
@@ -12,6 +13,7 @@ import {
 } from "electron";
 import { IpcChannel, type ProjectInfo } from "../shared/api";
 import { parseDiffTarget, type GitLogRequest } from "../shared/git";
+import { addBibEntry, resolveBibEntry } from "./bib/bib-add";
 import { GitService } from "./git/git-service";
 import { watchGitMetadata } from "./git/git-watcher";
 import { GitRepository } from "./git/repository";
@@ -374,6 +376,25 @@ export function registerIpc({
       baseText === null ? null : requireString(baseText, "baseText"),
     ),
   );
+
+  handle(IpcChannel.resolveBibEntry, async (_event, input) => {
+    const text = requireString(input, "input");
+    const current = requireSession();
+    return resolveBibEntry(text, await current.readBibEntries(), fetch, {
+      version: app.getVersion(),
+    });
+  });
+
+  handle(IpcChannel.addBibEntry, (_event, request) => {
+    if (typeof request !== "object" || request === null) {
+      throw new TypeError("request must be an object");
+    }
+    const { file, bibtex } = request as Record<string, unknown>;
+    return addBibEntry(requireSession(), {
+      file: requireString(file, "file"),
+      bibtex: requireString(bibtex, "bibtex"),
+    });
+  });
 
   handle(IpcChannel.readPdf, () => session?.preview ?? null);
 

@@ -2,6 +2,8 @@ import { setDiagnostics } from "@codemirror/lint";
 import { EditorSelection, type EditorState, type TransactionSpec } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type {
+  AddBibEntryRequest,
+  AddBibEntryResult,
   CompileState,
   FileNode,
   LatexAppApi,
@@ -9,6 +11,7 @@ import type {
   AppSettings,
   ProjectInfo,
   ProjectLayout,
+  ResolveBibResult,
   SyncTexBox,
   TexStatus,
   UpdateStatus,
@@ -16,6 +19,10 @@ import type {
   TextSearchResults,
 } from "../../../shared/api";
 import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 import {
   encodeDiffKey,
   isDiffKey,
@@ -73,6 +80,7 @@ export type WorkspaceDialog =
   | "settings"
   | "shortcuts"
   | "new-project"
+  | "add-bib"
   | "switch-project"
   | "search"
   | "command-palette"
@@ -594,6 +602,26 @@ export class Workspace {
     });
     this.#emitEditorSync(syncEvent);
     view.focus();
+  }
+
+  async resolveBibEntry(input: string): Promise<ResolveBibResult> {
+    try {
+      return await this.api.resolveBibEntry(input);
+    } catch (error) {
+      return { ok: false, kind: "invalid", message: errorMessage(error) };
+    }
+  }
+
+  async addBibEntry(request: AddBibEntryRequest): Promise<AddBibEntryResult> {
+    if (this.#snapshot.dirtyPaths.has(request.file)) {
+      const name = request.file.split("/").pop() ?? request.file;
+      return { ok: false, kind: "dirty", message: `Save ${name} first` };
+    }
+    try {
+      return await this.api.addBibEntry(request);
+    } catch (error) {
+      return { ok: false, kind: "error", message: errorMessage(error) };
+    }
   }
 
   searchText(query: string): Promise<TextSearchResults> {

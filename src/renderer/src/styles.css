@@ -6,6 +6,7 @@
   --font-mono: "SF Mono", ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
   --font-display: "Iowan Old Style", "Palatino", "Book Antiqua", Georgia, serif;
   --radius: 6px;
+  --sidebar-control-height: 28px;
   --card-radius: 10px;
   --card-gap: 10px;
   --shadow-card: 0 0 0 1px var(--hairline), 0 1px 3px rgb(0 0 0 / 5%);
@@ -901,7 +902,72 @@ input {
   padding: 4px 8px;
 }
 
+.bibliography__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 10px 8px;
+}
+
+.bibliography__toolbar .sidenav__filter {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: var(--sidebar-control-height);
+  margin: 0;
+  padding: 0 8px;
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: border-color 120ms;
+}
+
+.bibliography__toolbar .sidenav__filter:focus,
+.bibliography__toolbar .sidenav__filter:focus-visible {
+  border-bottom-color: var(--accent);
+  outline: none;
+  box-shadow: none;
+}
+
+.bibliography__toolbar .bibliography__add {
+  position: relative;
+  flex: none;
+  width: var(--sidebar-control-height);
+  height: var(--sidebar-control-height);
+  border: none;
+  border-radius: var(--radius);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.bibliography__toolbar .bibliography__add:hover {
+  background: color-mix(in srgb, var(--text) 6%, var(--hover));
+}
+
+.bibliography__toolbar .bibliography__add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.bibliography__dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--canvas);
+}
+
+.bib-entry--added {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
 .bib-entry {
+  transition: background 0.4s;
   display: grid;
   gap: 1px;
   width: calc(100% - 12px);
@@ -1770,6 +1836,103 @@ input {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 18px;
+}
+
+.bib-dialog__step {
+  display: grid;
+  gap: 10px;
+}
+
+.bib-dialog__input {
+  position: relative;
+}
+
+.bib-dialog__textarea,
+.bib-dialog__preview {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  padding: 8px 28px 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bib-dialog__textarea {
+  resize: vertical;
+}
+
+.bib-dialog__preview {
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bib-dialog__clear-input {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.bib-dialog__clear-input:hover {
+  background: var(--sidebar-hover);
+  color: inherit;
+}
+
+.bib-dialog__row,
+.bib-dialog__added {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bib-dialog__row .dialog__hint {
+  margin: 0;
+}
+
+.bib-dialog__added {
+  justify-content: space-between;
+  margin-bottom: 10px;
+  border-radius: var(--radius);
+  background: var(--sidebar-hover);
+  padding: 6px 10px;
+}
+
+.bib-dialog__field {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.bib-dialog__select {
+  height: 28px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  padding: 0 6px;
+}
+
+.bib-dialog__warning {
+  margin: 0;
+  color: var(--warning);
+}
+
+.bib-dialog__reset {
+  margin-right: auto;
 }
 
 .primary-button {

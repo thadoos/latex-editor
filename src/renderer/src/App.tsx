@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { runMenuCommand } from "./commands/actions";
 import { attachTabSwitcherKeys } from "./commands/tab-switcher-keys";
 import { isShiftedZoomIn } from "./commands/zoom-keys";
+import { bibDraftStore } from "./bib/use-bib-draft";
+import { AddBibEntryDialog } from "./components/bib/AddBibEntryDialog";
 import { BottomPanel } from "./components/BottomPanel";
 import { EditorPane } from "./components/EditorPane";
 import { NewProjectDialog } from "./components/NewProjectDialog";
@@ -213,6 +215,11 @@ export function App() {
   const workspace = useWorkspace();
   const { error, project, dialog, settings } = useWorkspaceSnapshot();
   const git = useProjectGitStore(project?.root ?? null);
+  const projectRoot = project?.root ?? null;
+
+  useEffect(() => {
+    bibDraftStore.bindRoot(projectRoot);
+  }, [projectRoot]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -292,6 +299,7 @@ export function App() {
         )
       )}
       {dialog === "new-project" && <NewProjectDialog />}
+      {dialog === "add-bib" && project !== null && <AddBibEntryDialog />}
       {(dialog === "settings" || dialog === "shortcuts") && <SettingsDialog />}
       {(dialog === "command-palette" ||
         dialog === "tab-switcher" ||

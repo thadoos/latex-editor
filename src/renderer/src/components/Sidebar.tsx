@@ -1,7 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { hasBibDraft } from "../bib/bib-draft";
+import { useBibDraft } from "../bib/use-bib-draft";
 import type { SidebarView } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { FileTree } from "./FileTree";
+import { GitIcon } from "./git/GitIcons";
 import { SourceControlView } from "./git/SourceControlView";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { SidebarToggle } from "./SidebarToggle";
@@ -35,6 +38,8 @@ const VIEWS: readonly ViewTab[] = [
   },
 ];
 
+const BIB_HIGHLIGHT_MS = 2000;
+
 function Outline() {
   const workspace = useWorkspace();
   const { index } = useWorkspaceSnapshot();
@@ -66,26 +71,55 @@ function Bibliography() {
   const workspace = useWorkspace();
   const { index, activePath } = useWorkspaceSnapshot();
   const [filter, setFilter] = useState("");
+  const draft = useBibDraft();
+  const [expired, setExpired] = useState<typeof draft.added>(null);
+  const added = draft.added;
+  useEffect(() => {
+    if (added === null) return;
+    const timer = window.setTimeout(() => {
+      setExpired(added);
+    }, BIB_HIGHLIGHT_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [added]);
+  const highlighted = added !== null && added !== expired ? added.key : null;
   const entries = (index?.bibEntries ?? []).filter((entry) =>
     `${entry.key} ${entry.title} ${entry.author}`.toLowerCase().includes(filter.toLowerCase()),
   );
   return (
     <div className="bibliography">
-      <input
-        className="sidenav__filter"
-        placeholder="Filter entries"
-        value={filter}
-        onChange={(event) => {
-          setFilter(event.target.value);
-        }}
-      />
+      <div className="bibliography__toolbar">
+        <input
+          className="sidenav__filter"
+          placeholder="Filter entries"
+          value={filter}
+          onChange={(event) => {
+            setFilter(event.target.value);
+          }}
+        />
+        <button
+          type="button"
+          className="tree__action bibliography__add"
+          aria-label="Add entry"
+          title={hasBibDraft(draft) ? "Add entry (draft in progress)" : "Add entry"}
+          onClick={() => {
+            workspace.setDialog("add-bib");
+          }}
+        >
+          <GitIcon name="plus" />
+          {hasBibDraft(draft) && (
+            <span className="bibliography__dot" role="img" aria-label="Draft in progress" />
+          )}
+        </button>
+      </div>
       {entries.length === 0 && <p className="sidenav__empty">No bibliography entries.</p>}
       <ul className="tree">
         {entries.map((entry) => (
           <li key={`${entry.file}:${entry.key}`}>
             <button
               type="button"
-              className="bib-entry"
+              className={`bib-entry ${highlighted === entry.key ? "bib-entry--added" : ""}`}
               disabled={activePath === null}
               title={
                 activePath === null

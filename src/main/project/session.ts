@@ -19,6 +19,7 @@ import { buildSyncMap } from "../compile/synctex-map";
 import { listInstalledPackages } from "../tex/installed-packages";
 import type { TexInstall } from "../tex/locate";
 import { findPackageForFile, installPackage } from "../tex/tlmgr";
+import { parseBib, type ParsedBibEntry } from "./bib-parser";
 import { BUILD_DIR_NAME, SETTINGS_FILE_NAME } from "./ignore";
 import { createEntry, importEntries, type EntryKind } from "./file-ops";
 import { resolveRealProjectPath } from "./paths";
@@ -202,6 +203,12 @@ export class ProjectSession {
       this.#installedPackages ?? [],
     ]);
     return { ...index, installedPackages };
+  }
+
+  async readBibEntries(): Promise<ParsedBibEntry[]> {
+    const bibFiles = listFiles(this.#tree).filter((file) => file.toLowerCase().endsWith(".bib"));
+    const texts = await Promise.all(bibFiles.map((file) => this.#readTextOrNull(file)));
+    return texts.flatMap((text) => (text === null ? [] : parseBib(text)));
   }
 
   searchText(query: string, buffers: Readonly<Record<string, string>>): Promise<TextSearchResults> {

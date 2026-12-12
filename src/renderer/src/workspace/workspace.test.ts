@@ -112,6 +112,8 @@ async function openWorkspace(
     readFile: (path: string) => Promise.resolve(disk.get(path)),
     writeFile,
     readIndex: () => Promise.resolve(null),
+    resolveBibEntry: () => Promise.resolve({ ok: false, kind: "unrecognized", message: "" }),
+    addBibEntry: () => Promise.resolve({ ok: true, key: "key" }),
     setActiveFile: () => undefined,
     requestCompile,
     syncToSource: () => Promise.resolve({ file: PATH, line: 1 }),

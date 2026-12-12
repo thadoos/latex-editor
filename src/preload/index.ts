@@ -11,6 +11,7 @@ import type {
 } from "../shared/git";
 import {
   IpcChannel,
+  type AddBibEntryResult,
   type AppSettings,
   type CompileState,
   type MenuCommand,
@@ -18,6 +19,7 @@ import {
   type LatexAppApi,
   type ProjectIndexData,
   type ProjectInfo,
+  type ResolveBibResult,
   type SaveResult,
   type SyncTexBox,
   type TextSearchResults,
@@ -75,6 +77,10 @@ const api: LatexAppApi = {
   readIndex: () => ipcRenderer.invoke(IpcChannel.readIndex) as Promise<ProjectIndexData | null>,
   searchText: (query, buffers) =>
     ipcRenderer.invoke(IpcChannel.searchText, query, buffers) as Promise<TextSearchResults>,
+  resolveBibEntry: (input) =>
+    ipcRenderer.invoke(IpcChannel.resolveBibEntry, input) as Promise<ResolveBibResult>,
+  addBibEntry: (request) =>
+    ipcRenderer.invoke(IpcChannel.addBibEntry, request) as Promise<AddBibEntryResult>,
   onCompileState: (listener) =>
     subscribe(IpcChannel.compileState, (payload) => {
       listener(payload as CompileState);

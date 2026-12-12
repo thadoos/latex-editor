@@ -192,6 +192,35 @@ export type Unsubscribe = () => void;
 
 export type SaveResult = "saved" | "conflict";
 
+export type ResolveBibErrorKind =
+  "unrecognized" | "offline" | "notFound" | "rateLimited" | "invalid" | "timeout";
+
+export interface ResolvedBibEntry {
+  readonly key: string;
+  readonly bibtex: string;
+  readonly type: string;
+  readonly title: string;
+  readonly author: string;
+  readonly year: string;
+  readonly doi?: string;
+  readonly duplicateOf?: string;
+}
+
+export type ResolveBibResult =
+  | { readonly ok: true; readonly entry: ResolvedBibEntry }
+  | { readonly ok: false; readonly kind: ResolveBibErrorKind; readonly message: string };
+
+export interface AddBibEntryRequest {
+  readonly file: string;
+  readonly bibtex: string;
+}
+
+export type AddBibEntryErrorKind = "invalid" | "conflict" | "duplicate" | "dirty" | "error";
+
+export type AddBibEntryResult =
+  | { readonly ok: true; readonly key: string }
+  | { readonly ok: false; readonly kind: AddBibEntryErrorKind; readonly message: string };
+
 export interface LatexAppApi {
   readonly platform: string;
   openProject(root?: string): Promise<ProjectInfo | null>;
@@ -210,6 +239,8 @@ export interface LatexAppApi {
   readLog(): Promise<string>;
   readIndex(): Promise<ProjectIndexData | null>;
   searchText(query: string, buffers: Readonly<Record<string, string>>): Promise<TextSearchResults>;
+  resolveBibEntry(input: string): Promise<ResolveBibResult>;
+  addBibEntry(request: AddBibEntryRequest): Promise<AddBibEntryResult>;
   onCompileState(listener: (state: CompileState) => void): Unsubscribe;
   onTreeChanged(listener: (tree: readonly FileNode[]) => void): Unsubscribe;
   onFileChanged(listener: (path: string) => void): Unsubscribe;
@@ -295,6 +326,8 @@ export const IpcChannel = {
   readLog: "compile:read-log",
   readIndex: "project:read-index",
   searchText: "project:search-text",
+  resolveBibEntry: "bib:resolve",
+  addBibEntry: "bib:add",
   compileState: "compile:state",
   treeChanged: "project:tree-changed",
   fileChanged: "file:changed",
