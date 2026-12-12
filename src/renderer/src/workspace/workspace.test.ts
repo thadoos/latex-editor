@@ -78,12 +78,14 @@ async function openWorkspace(
     project?: ProjectInfo;
     repo?: boolean;
     conflicts?: readonly string[];
+    files?: readonly string[];
   } = {},
 ) {
   let conflicts = overrides.conflicts ?? [];
   const disk = new Map([
     [PATH, "one"],
     ["other.tex", "two"],
+    ...(overrides.files ?? []).map((path): [string, string] => [path, ""]),
   ]);
   let notifyFileChanged: (path: string) => void = () => undefined;
   let notifyGitChanged: () => void = () => undefined;
@@ -132,14 +134,19 @@ async function openWorkspace(
       settings = { ...settings, ...patch };
       return Promise.resolve(settings);
     },
-    openProject: () => Promise.resolve(overrides.project ?? PROJECT),
-    createProject: () => Promise.resolve(PROJECT),
-    readFile: (path: string) => Promise.resolve(disk.get(path)),
+    openProject: vi.fn(() => Promise.resolve(overrides.project ?? PROJECT)),
+    createProject: vi.fn(() => Promise.resolve(PROJECT)),
+    readFile: vi.fn((path: string): Promise<string> => {
+      const text = disk.get(path);
+      return text === undefined
+        ? Promise.reject(new Error(`ENOENT: ${path}`))
+        : Promise.resolve(text);
+    }),
     writeFile,
     backupFile,
     readIndex: () => Promise.resolve(null),
     resolveBibEntry: () => Promise.resolve({ ok: false, kind: "unrecognized", message: "" }),
-    addBibEntry: () => Promise.resolve({ ok: true, key: "key" }),
+    addBibEntry: vi.fn(() => Promise.resolve({ ok: true, key: "key" })),
     setActiveFile: () => undefined,
     requestCompile,
     cleanBuild: () => Promise.resolve(),
@@ -166,6 +173,9 @@ async function openWorkspace(
     },
     notifyGitChanged: () => {
       notifyGitChanged();
+    },
+    notifyFileChanged: (path: string) => {
+      notifyFileChanged(path);
     },
     setConflicts: (paths: readonly string[]) => {
       conflicts = paths;
@@ -353,6 +363,7 @@ describe("Workspace tab switcher", () => {
         ...PROJECT,
         tree: openPaths.map((path) => ({ name: path, path, kind: "file" as const })),
       },
+      files: openPaths,
       getSettings: () =>
         Promise.resolve({
           projectLayouts: { [PROJECT.root]: { openPaths, activePath: "b.tex" } },
@@ -838,6 +849,7 @@ describe("Workspace diff tabs", () => {
   it("openDiff adds a tab without calling readFile", async () => {
     const editor = await openWorkspace();
     const readFile = vi.spyOn(editor.api, "readFile");
+    readFile.mockClear();
 
     editor.workspace.openDiff(TARGET);
     await vi.advanceTimersByTimeAsync(0);
@@ -1136,7 +1148,7 @@ describe("Workspace merge conflicts", () => {
     await settle();
     const held = holdGitState(editor);
     editor.notifyGitChanged();
-    editor.api.openProject = () => Promise.resolve({ ...PROJECT, root: "/other" });
+    editor.api.openProject.mockResolvedValue({ ...PROJECT, root: "/other" });
     editor.requestCompile.mockClear();
 
     await editor.workspace.openProject("/other");
@@ -1164,5 +1176,212 @@ describe("Workspace merge conflicts", () => {
     await settle();
     expect(editor.workspace.getSnapshot()).toMatchObject({ merging: false, unresolved: 0 });
     expect(editor.workspace.getSnapshot().conflicts.size).toBe(0);
+  });
+});
+
+describe("Workspace locked git operations", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  function deferred() {
+    let release: () => void = () => undefined;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  it("editors are read-only while locked", async () => {
+    const editor = await openWorkspace();
+
+    await editor.workspace.runLocked(async () => {
+      editor.view.dispatch({ changes: { from: 0, insert: "typed " } });
+      editor.type("inserted ");
+      expect(editor.view.state.readOnly).toBe(true);
+      await editor.workspace.openFile("other.tex", "permanent");
+      editor.type("other ");
+      expect(editor.view.state.readOnly).toBe(true);
+      expect(editor.text()).toBe("two");
+    });
+
+    expect(editor.text()).toBe("two");
+    await editor.workspace.openFile(PATH, "permanent");
+    expect(editor.text()).toBe("one");
+    expect(editor.view.state.readOnly).toBe(false);
+    editor.type("after ");
+    expect(editor.text()).toBe("after one");
+  });
+
+  it("flushes unsaved text before the task runs", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    const seen: (string | undefined)[] = [];
+
+    await editor.workspace.runLocked(() => {
+      seen.push(editor.disk.get(PATH));
+      return Promise.resolve();
+    });
+
+    expect(seen).toEqual(["mine one"]);
+  });
+
+  it("does not run the task when a save conflicts", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    editor.disk.set(PATH, "external");
+    const task = vi.fn(() => Promise.resolve("ran"));
+
+    await expect(editor.workspace.runLocked(task)).resolves.toBeNull();
+
+    expect(task).not.toHaveBeenCalled();
+    expect(editor.workspace.getSnapshot().error).toBe("Resolve save conflicts first");
+    expect(editor.view.state.readOnly).toBe(false);
+    expect(editor.text()).toBe("mine one");
+  });
+
+  it("returns the task value and refuses to nest", async () => {
+    const editor = await openWorkspace();
+    let nested: unknown = "unset";
+
+    const result = await editor.workspace.runLocked(async () => {
+      nested = await editor.workspace.runLocked(() => Promise.resolve("inner"));
+      return "outer";
+    });
+
+    expect(result).toEqual({ value: "outer" });
+    expect(nested).toBeNull();
+  });
+
+  it("reloads open files after the task", async () => {
+    const editor = await openWorkspace();
+    await editor.workspace.openFile("other.tex", "permanent");
+    await editor.workspace.openFile(PATH, "permanent");
+    editor.type("mine ");
+    await editor.autosave();
+    editor.api.gitState.mockClear();
+
+    await editor.workspace.runLocked(() => {
+      editor.disk.set("other.tex", "merged other");
+      return Promise.resolve();
+    });
+
+    expect(editor.text()).toBe("mine one");
+    expect(undoDepth(editor.view.state)).toBe(1);
+    expect(editor.api.gitState).toHaveBeenCalled();
+    await editor.workspace.openFile("other.tex", "permanent");
+    expect(editor.text()).toBe("merged other");
+    expect(editor.workspace.getSnapshot().dirtyPaths.size).toBe(0);
+  });
+
+  it("unlocks when the task throws", async () => {
+    const editor = await openWorkspace();
+
+    await expect(
+      editor.workspace.runLocked(() => Promise.reject(new Error("merge failed"))),
+    ).rejects.toThrow("merge failed");
+
+    expect(editor.view.state.readOnly).toBe(false);
+    editor.type("after ");
+    expect(editor.text()).toBe("after one");
+    await expect(editor.workspace.runLocked(() => Promise.resolve(1))).resolves.toEqual({
+      value: 1,
+    });
+  });
+
+  it("undo after a merge does not bring back pre-merge text", async () => {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    editor.view.dispatch({ selection: { anchor: 8 } });
+
+    await editor.workspace.runLocked(async () => {
+      editor.disk.set(PATH, "merged");
+      editor.notifyFileChanged(PATH);
+      await settle();
+    });
+
+    expect(editor.text()).toBe("merged");
+    expect(editor.view.state.selection.main.head).toBe(6);
+    expect(undoDepth(editor.view.state)).toBe(0);
+    expect(editor.text()).toBe("merged");
+    await editor.autosave();
+    expect(editor.disk.get(PATH)).toBe("merged");
+  });
+
+  it("closes a clean tab whose file the merge deleted", async () => {
+    const editor = await openWorkspace();
+    await editor.workspace.openFile("other.tex", "permanent");
+
+    await editor.workspace.runLocked(() => {
+      editor.disk.delete("other.tex");
+      return Promise.resolve();
+    });
+
+    expect(editor.workspace.getSnapshot().openPaths).toEqual([PATH]);
+    expect(editor.workspace.getSnapshot().activePath).toBe(PATH);
+    expect(editor.text()).toBe("one");
+  });
+
+  it("flush for close waits for a running merge", async () => {
+    const editor = await openWorkspace();
+    const merge = deferred();
+    let flushed = false;
+
+    const running = editor.workspace.runLocked(() => merge.promise);
+    await settle();
+    void editor.workspace.flushForClose().then(() => {
+      flushed = true;
+    });
+    await settle();
+    expect(flushed).toBe(false);
+
+    merge.release();
+    await running;
+    await settle();
+    expect(flushed).toBe(true);
+  });
+
+  it("opening a project and adding a bib entry are refused while locked", async () => {
+    const editor = await openWorkspace();
+    editor.api.openProject.mockClear();
+
+    await editor.workspace.runLocked(async () => {
+      await editor.workspace.openProject("/other");
+      expect(editor.workspace.getSnapshot().error).toBe("Wait for the merge to finish");
+      editor.workspace.dismissError();
+      await editor.workspace.createProject("article");
+      expect(editor.workspace.getSnapshot().error).toBe("Wait for the merge to finish");
+      await expect(
+        editor.workspace.addBibEntry({ file: "refs.bib", bibtex: "@misc{key}" }),
+      ).resolves.toEqual({ ok: false, kind: "dirty", message: "Wait for the merge to finish" });
+    });
+
+    expect(editor.api.openProject).not.toHaveBeenCalled();
+    expect(editor.api.createProject).not.toHaveBeenCalled();
+    expect(editor.api.addBibEntry).not.toHaveBeenCalled();
+    expect(editor.workspace.getSnapshot().project?.root).toBe(PROJECT.root);
+  });
+
+  it("keep mine and reload from disk are refused while locked", async () => {
+    const editor = await openWorkspace();
+    editor.writeFile.mockClear();
+
+    await editor.workspace.runLocked(async () => {
+      editor.disk.set(PATH, "merged");
+      await editor.workspace.reloadFromDisk(PATH);
+      await editor.workspace.keepMine(PATH);
+      expect(editor.text()).toBe("one");
+      expect(editor.workspace.getSnapshot().error).toBe("Wait for the merge to finish");
+    });
+
+    expect(editor.backupFile).not.toHaveBeenCalled();
+    expect(editor.writeFile).not.toHaveBeenCalled();
+    expect(editor.text()).toBe("merged");
   });
 });

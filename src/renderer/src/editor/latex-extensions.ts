@@ -10,7 +10,7 @@ import {
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { lintGutter } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Annotation, EditorState, type Extension } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -28,6 +28,18 @@ import { gitGutter } from "./git-gutter";
 import { vimCompartment, vimExtension } from "./vim";
 
 export const externalReload = Annotation.define<boolean>();
+
+export const lockCompartment = new Compartment();
+
+export function lockExtension(locked: boolean): Extension {
+  return locked
+    ? [
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+        EditorState.changeFilter.of((tr) => tr.annotation(externalReload) === true),
+      ]
+    : [];
+}
 
 export const latexHighlight = HighlightStyle.define([
   { tag: tags.tagName, color: "var(--syn-command)" },
@@ -108,8 +120,10 @@ export interface EditorHooks {
 export function latexExtensions(
   { onStateChanged, onDocChanged, onContentShift, getIndex, syncToPdf }: EditorHooks,
   vimMode: boolean,
+  locked: boolean,
 ): Extension[] {
   return [
+    lockCompartment.of(lockExtension(locked)),
     vimCompartment.of(vimExtension(vimMode)),
     lineNumbers(),
     gitGutter(),
@@ -158,6 +172,11 @@ export function latexExtensions(
   ];
 }
 
-export function createLatexState(text: string, hooks: EditorHooks, vimMode: boolean) {
-  return EditorState.create({ doc: text, extensions: latexExtensions(hooks, vimMode) });
+export function createLatexState(
+  text: string,
+  hooks: EditorHooks,
+  vimMode: boolean,
+  locked: boolean,
+) {
+  return EditorState.create({ doc: text, extensions: latexExtensions(hooks, vimMode, locked) });
 }

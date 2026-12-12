@@ -34,7 +34,13 @@ import {
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
 import { applyGitLineChanges } from "../editor/git-gutter";
-import { createLatexState, externalReload, type EditorHooks } from "../editor/latex-extensions";
+import {
+  createLatexState,
+  externalReload,
+  lockCompartment,
+  lockExtension,
+  type EditorHooks,
+} from "../editor/latex-extensions";
 import { defineVimCommands, vimCompartment, vimCursorSelection, vimExtension } from "../editor/vim";
 import {
   closeTab,
@@ -51,6 +57,7 @@ import { usesTextEditor } from "./tab-labels";
 import { zoomedFontSize, type ZoomAction } from "../../../shared/zoom";
 
 export const AUTOSAVE_DELAY_MS = 1000;
+const LOCKED_MESSAGE = "Wait for the merge to finish";
 export { isEditable, isOpenable, isPdf };
 
 export type EditorSyncEvent = "jump" | "quiet";
@@ -200,6 +207,7 @@ export class Workspace {
   #runningGitStatus: Promise<void> | null = null;
   #pendingGitStatus: Promise<void> | null = null;
   #latestGitStatus: Promise<void> = Promise.resolve();
+  #lock: Promise<void> | null = null;
 
   constructor(private readonly api: LatexAppApi) {
     this.#saver = new DebouncedSaver(AUTOSAVE_DELAY_MS, (path) => this.#save(path));
@@ -302,7 +310,7 @@ export class Workspace {
   }
 
   async openProject(root?: string): Promise<void> {
-    if (await this.#blockedByUnsaved()) {
+    if (this.#refusedWhileLocked() || (await this.#blockedByUnsaved())) {
       return;
     }
     const result = await this.#guard(() => this.api.openProject(root));
@@ -320,7 +328,7 @@ export class Workspace {
   }
 
   async createProject(templateId: string): Promise<void> {
-    if (await this.#blockedByUnsaved()) {
+    if (this.#refusedWhileLocked() || (await this.#blockedByUnsaved())) {
       return;
     }
     const result = await this.#guard(() => this.api.createProject(templateId));
@@ -512,13 +520,7 @@ export class Workspace {
         return;
       }
       const text = result.value;
-      const state = this.#createState(path, text);
-      this.#states.set(
-        path,
-        state.update(
-          setDiagnostics(state, diagnosticsFor(path, this.#snapshot.compile.problems, state.doc)),
-        ).state,
-      );
+      this.#states.set(path, this.#initialState(path, text, 0));
       this.#savedText.set(path, text);
     }
     const closing = replacedByOpen(this.#tabs(), path, mode);
@@ -610,6 +612,10 @@ export class Workspace {
     if (this.#snapshot.conflictPaths.has(path) || this.#snapshot.dirtyPaths.has(path)) {
       return;
     }
+    this.#closeTab(path);
+  }
+
+  #closeTab(path: string): void {
     const index = this.#snapshot.openPaths.indexOf(path);
     const tabs = closeTab(this.#tabs(), path);
     this.#discard(path);
@@ -652,6 +658,9 @@ export class Workspace {
   }
 
   async addBibEntry(request: AddBibEntryRequest): Promise<AddBibEntryResult> {
+    if (this.#isLocked()) {
+      return { ok: false, kind: "dirty", message: LOCKED_MESSAGE };
+    }
     if (this.#snapshot.dirtyPaths.has(request.file)) {
       const name = request.file.split("/").pop() ?? request.file;
       return { ok: false, kind: "dirty", message: `Save ${name} first` };
@@ -748,7 +757,7 @@ export class Workspace {
   async saveAll(): Promise<boolean> {
     this.#compileOnSave = false;
     try {
-      const unsaved = await this.flushForClose();
+      const unsaved = await this.#flushPending();
       return unsaved.length === 0 && this.#snapshot.conflictPaths.size === 0;
     } finally {
       this.#compileOnSave = true;
@@ -774,17 +783,23 @@ export class Workspace {
   }
 
   async reloadFromDisk(path: string): Promise<void> {
+    if (this.#refusedWhileLocked()) {
+      return;
+    }
     const result = await this.#guard(() => this.api.readFile(path));
     const state = this.#states.get(path);
-    if (result === null || state === undefined) {
+    if (result === null || state === undefined || this.#refusedWhileLocked()) {
       return;
     }
     this.#replaceBuffer(path, state, result.value);
   }
 
   async keepMine(path: string): Promise<void> {
+    if (this.#refusedWhileLocked()) {
+      return;
+    }
     const result = await this.#guard(() => this.api.backupFile(path));
-    if (result === null || !this.#snapshot.conflictPaths.has(path)) {
+    if (result === null || !this.#snapshot.conflictPaths.has(path) || this.#refusedWhileLocked()) {
       return;
     }
     if (result.value === null) {
@@ -798,7 +813,41 @@ export class Workspace {
     await this.#saver.flush(path);
   }
 
+  async runLocked<T>(task: () => Promise<T>): Promise<{ readonly value: T } | null> {
+    if (this.#isLocked()) {
+      return null;
+    }
+    let release: () => void = () => undefined;
+    this.#lock = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.#applyLock();
+    try {
+      if (!(await this.saveAll())) {
+        this.#update({ error: "Resolve save conflicts first" });
+        return null;
+      }
+      try {
+        return { value: await task() };
+      } finally {
+        await this.#reloadAfterLock();
+        await this.#refreshGitStatus();
+      }
+    } finally {
+      this.#lock = null;
+      this.#applyLock();
+      release();
+    }
+  }
+
   async flushForClose(): Promise<readonly string[]> {
+    while (this.#lock !== null) {
+      await this.#lock;
+    }
+    return this.#flushPending();
+  }
+
+  async #flushPending(): Promise<readonly string[]> {
     this.#snapshot.dirtyPaths.forEach((path) => {
       this.#saver.schedule(path);
     });
@@ -846,6 +895,68 @@ export class Workspace {
     this.#setConflict(path, false);
   }
 
+  #isLocked(): boolean {
+    return this.#lock !== null;
+  }
+
+  #refusedWhileLocked(): boolean {
+    if (!this.#isLocked()) {
+      return false;
+    }
+    this.#update({ error: LOCKED_MESSAGE, dialog: null });
+    return true;
+  }
+
+  #applyLock(): void {
+    const effects = lockCompartment.reconfigure(lockExtension(this.#isLocked()));
+    this.#dispatchToStates(() => ({ effects }));
+  }
+
+  async #reloadAfterLock(): Promise<void> {
+    for (const path of [...this.#states.keys()]) {
+      const disk = await this.api.readFile(path).then(
+        (text) => text,
+        () => null,
+      );
+      const state = this.#states.get(path);
+      if (state === undefined) {
+        continue;
+      }
+      const dirty = this.#snapshot.dirtyPaths.has(path);
+      if (disk === null) {
+        if (!dirty && !this.#snapshot.conflictPaths.has(path)) {
+          this.#closeTab(path);
+        }
+      } else if (disk !== this.#savedText.get(path)) {
+        if (dirty) {
+          this.#saver.cancel(path);
+          this.#setConflict(path, true);
+        } else {
+          this.#freshBuffer(path, state, disk);
+        }
+      }
+    }
+    this.#syncView();
+    void this.#refreshGitMarkers();
+  }
+
+  #freshBuffer(path: string, previous: EditorState, text: string): void {
+    this.#saver.cancel(path);
+    const head = Math.min(previous.selection.main.head, text.length);
+    this.#states.set(path, this.#initialState(path, text, head));
+    this.#savedText.set(path, text);
+    this.#setDirty(path, false);
+    this.#setConflict(path, false);
+  }
+
+  #initialState(path: string, text: string, head: number): EditorState {
+    const state = this.#createState(path, text);
+    return state.update(
+      setDiagnostics(state, diagnosticsFor(path, this.#snapshot.compile.problems, state.doc)),
+      { selection: EditorSelection.cursor(head) },
+    ).state;
+  }
+
   async #blockedByUnsaved(): Promise<boolean> {
     const unsaved = await this.flushForClose();
     const conflicted = [...this.#snapshot.conflictPaths].at(0);
@@ -887,7 +998,7 @@ export class Workspace {
         void this.syncToPdf();
       },
     };
-    return createLatexState(text, hooks, this.#vimMode());
+    return createLatexState(text, hooks, this.#vimMode(), this.#isLocked());
   }
 
   #vimMode(): boolean {
@@ -1010,11 +1121,11 @@ export class Workspace {
   }
 
   async #handleExternalChange(path: string): Promise<void> {
-    if (!this.#states.has(path)) {
+    if (this.#isLocked() || !this.#states.has(path)) {
       return;
     }
     const result = await this.#guard(() => this.api.readFile(path));
-    if (result === null) {
+    if (result === null || this.#isLocked()) {
       return;
     }
     const state = this.#states.get(path);
