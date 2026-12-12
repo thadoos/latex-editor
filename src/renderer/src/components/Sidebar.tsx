@@ -3,6 +3,7 @@ import { hasBibDraft } from "../bib/bib-draft";
 import { useBibDraft } from "../bib/use-bib-draft";
 import type { SidebarView } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
+import { domHoverRef } from "./dom-hover";
 import { FileTree } from "./FileTree";
 import { GitIcon } from "./git/GitIcons";
 import { SourceControlView } from "./git/SourceControlView";
@@ -175,8 +176,7 @@ export function Sidebar({
       style={floating ? { width: `${String(width)}px` } : undefined}
       aria-hidden={floating && !revealed ? true : undefined}
       inert={floating && !revealed}
-      onPointerEnter={floating ? onPointerEnter : undefined}
-      onPointerLeave={floating ? onPointerLeave : undefined}
+      ref={floating ? domHoverRef(onPointerEnter, onPointerLeave) : undefined}
     >
       <div className="sidenav__titlebar">
         <SidebarToggle />

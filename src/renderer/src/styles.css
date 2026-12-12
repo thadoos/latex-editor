@@ -589,6 +589,7 @@ input {
   flex: 1;
   display: grid;
   min-height: 0;
+  isolation: isolate;
 }
 
 .workspace > * {
@@ -1813,7 +1814,7 @@ input {
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 45;
   display: grid;
   place-items: center;
   background: rgb(0 0 0 / 28%);
@@ -3652,7 +3653,7 @@ input {
 }
 
 .app[data-interface="flat"] .sidenav:not(.sidenav--floating) .scm-commit .button,
-.app[data-interface="flat"] .commit-panel .button {
+body:has(.app[data-interface="flat"]) .commit-panel .button {
   box-shadow: none;
 }
 

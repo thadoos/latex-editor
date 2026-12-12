@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useModal } from "./use-modal";
 
 export type ModalPlacement = "center" | "soft" | "top";
@@ -32,7 +33,7 @@ export function Modal({
 }: ModalProps) {
   const { panelRef, onBackdropMouseDown, onPanelKeyDown } = useModal({ onClose, initialFocusRef });
 
-  return (
+  return createPortal(
     <div className={OVERLAY_CLASS[placement]} onMouseDown={onBackdropMouseDown}>
       <div
         ref={panelRef}
@@ -49,6 +50,7 @@ export function Modal({
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
