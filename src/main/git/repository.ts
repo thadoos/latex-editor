@@ -86,6 +86,8 @@ const ATTRIBUTES_UNREADABLE_MESSAGE =
   "Could not read git attributes to check for conflict markers.";
 const MERGE_SETTING_REGEXP = "^(merge\\..*\\.driver|merge\\.default|branch\\..*\\.mergeoptions)$";
 const ANY_SCOPE_MERGE_SETTING = /^branch\..*\.mergeoptions$/;
+const MERGE_TIMEOUT_MESSAGE =
+  "Git took too long and was stopped. Check Source Control before committing.";
 const NO_UPSTREAM_MESSAGE = "This branch has no upstream branch.";
 const MERGE_ARGS = [
   ...[
@@ -218,6 +220,10 @@ export class GitRepository {
 
   static open(root: string, options: GitRepositoryOptions = {}): Promise<GitRepository> {
     return Promise.resolve(new GitRepository(root, options.backupRoot ?? null));
+  }
+
+  get root(): string {
+    return this.#root;
   }
 
   state(): Promise<GitState> {
@@ -480,6 +486,7 @@ export class GitRepository {
       if (blocked !== null) return failed(blocked);
       const result = await this.#git(MERGE_ARGS);
       if (result.exitCode === 0) return { kind: "done" };
+      if (result.timedOut && !(await this.#isMerging())) return failed(MERGE_TIMEOUT_MESSAGE);
       if (!(await this.#isMerging())) return failed(mapMergeError(result.stderr));
       const unmerged = await this.#git(["ls-files", "-u", "-z"], {
         cwd: await this.#top(),

@@ -287,8 +287,8 @@ export interface LatexAppApi {
   gitDiffSides(target: GitDiffTarget): Promise<GitDiffSides>;
   gitFetch(): Promise<GitActionResult>;
   gitFetchUpstream(): Promise<GitActionResult>;
-  gitMerge(): Promise<GitMergeResult>;
-  gitPush(): Promise<GitActionResult>;
+  gitMerge(root: string): Promise<GitMergeResult>;
+  gitPush(root: string): Promise<GitActionResult>;
   gitSwitchBranch(name: string): Promise<GitActionResult>;
   gitCreateBranch(name: string): Promise<GitActionResult>;
   gitAddRemote(name: string, url: string): Promise<GitActionResult>;

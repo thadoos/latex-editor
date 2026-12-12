@@ -172,8 +172,8 @@ const api: LatexAppApi = {
   gitFetch: () => ipcRenderer.invoke(IpcChannel.gitFetch) as Promise<GitActionResult>,
   gitFetchUpstream: () =>
     ipcRenderer.invoke(IpcChannel.gitFetchUpstream) as Promise<GitActionResult>,
-  gitMerge: () => ipcRenderer.invoke(IpcChannel.gitMerge) as Promise<GitMergeResult>,
-  gitPush: () => ipcRenderer.invoke(IpcChannel.gitPush) as Promise<GitActionResult>,
+  gitMerge: (root) => ipcRenderer.invoke(IpcChannel.gitMerge, root) as Promise<GitMergeResult>,
+  gitPush: (root) => ipcRenderer.invoke(IpcChannel.gitPush, root) as Promise<GitActionResult>,
   gitSwitchBranch: (name) =>
     ipcRenderer.invoke(IpcChannel.gitSwitchBranch, name) as Promise<GitActionResult>,
   gitCreateBranch: (name) =>

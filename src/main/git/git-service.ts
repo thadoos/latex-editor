@@ -116,11 +116,20 @@ export class GitService {
     return this.#mutate(() => this.#repository.fetchUpstream());
   }
 
-  merge(): Promise<GitMergeResult> {
+  merge(root: string): Promise<GitMergeResult> {
+    if (root !== this.#repository.root) {
+      return Promise.resolve({
+        kind: "failed",
+        message: "The project changed, so nothing was merged.",
+      });
+    }
     return this.#mutate(() => this.#repository.merge());
   }
 
-  push(): Promise<GitActionResult> {
+  push(root: string): Promise<GitActionResult> {
+    if (root !== this.#repository.root) {
+      return Promise.resolve({ ok: false, message: "The project changed, so nothing was pushed." });
+    }
     return this.#mutate(() => this.#repository.push());
   }
 

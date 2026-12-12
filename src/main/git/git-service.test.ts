@@ -156,3 +156,22 @@ describe("watchGitMetadata", () => {
     await expectMergeHeadEvent(linked, linked);
   });
 });
+
+describe("GitService project binding", () => {
+  it("refuses to merge or push for a project it does not serve", async () => {
+    const { service, root } = await makeService(() => undefined);
+    expect(await service.merge("/elsewhere")).toEqual({
+      kind: "failed",
+      message: "The project changed, so nothing was merged.",
+    });
+    expect(await service.push("/elsewhere")).toEqual({
+      ok: false,
+      message: "The project changed, so nothing was pushed.",
+    });
+    expect(await service.push(root)).toEqual({
+      ok: false,
+      message: "Make a first commit before syncing.",
+    });
+    service.close();
+  });
+});

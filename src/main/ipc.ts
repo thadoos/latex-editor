@@ -496,9 +496,9 @@ export function registerIpc({
   handle(IpcChannel.gitFetch, () => requireGit().fetch());
 
   handle(IpcChannel.gitFetchUpstream, () => requireGit().fetchUpstream());
-  handle(IpcChannel.gitMerge, () => requireGit().merge());
+  handle(IpcChannel.gitMerge, (_event, root) => requireGit().merge(requireString(root, "root")));
 
-  handle(IpcChannel.gitPush, () => requireGit().push());
+  handle(IpcChannel.gitPush, (_event, root) => requireGit().push(requireString(root, "root")));
 
   handle(IpcChannel.gitSwitchBranch, (_event, name) =>
     requireGit().switchBranch(requireString(name, "name")),

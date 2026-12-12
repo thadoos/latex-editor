@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { bindGitApi } from "./bind-git-api";
 import { GitStore, type DraftStorage, type EditorSession } from "./git-store";
 
 const DRAFT_KEY_PREFIX = "latexapp.commitDraft:";
@@ -25,7 +26,7 @@ export function useProjectGitStore(root: string | null, editors: EditorSession):
     if (root === null) {
       return;
     }
-    const store = new GitStore(window.latexApp, editors, {
+    const store = new GitStore(bindGitApi(window.latexApp, root), editors, {
       storage: localDraftStorage,
       key: `${DRAFT_KEY_PREFIX}${root}`,
     });

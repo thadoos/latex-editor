@@ -17,7 +17,9 @@ export interface RunGitResult {
   readonly timedOut: boolean;
 }
 
-const DEFAULT_TIMEOUT_MS = 60_000;
+const READ_TIMEOUT_MS = 60_000;
+const WRITE_TIMEOUT_MS = 10 * 60_000;
+const KILL_GRACE_MS = 5_000;
 const NETWORK_TIMEOUT_MS = 120_000;
 const NETWORK_ARGS = ["-c", "protocol.ext.allow=never"];
 const ALLOWED_PROTOCOLS = "file:git:http:https:ssh";
@@ -29,6 +31,21 @@ const STRIPPED_ENV = [
   "GIT_NAMESPACE",
 ];
 const BASE_ARGS = ["--no-pager", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false"];
+
+export function timeoutFor(options: RunGitOptions): number {
+  if (options.timeoutMs !== undefined) return options.timeoutMs;
+  if (options.network === true) return NETWORK_TIMEOUT_MS;
+  return options.readOnly === true ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
+}
+
+function signalGroup(child: { readonly pid?: number | undefined }, signal: NodeJS.Signals): void {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    return;
+  }
+}
 
 export function runGit(options: RunGitOptions): Promise<RunGitResult> {
   return new Promise((resolve, reject) => {
@@ -49,6 +66,7 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
         cwd: options.cwd,
         env,
         shell: false,
+        detached: true,
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
@@ -61,19 +79,22 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
     child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
     child.stdin.on("error", () => undefined);
     child.stdin.end(options.input ?? "");
-    const timer = setTimeout(
-      () => {
-        timedOut = true;
-        child.kill("SIGKILL");
-      },
-      options.timeoutMs ?? (network ? NETWORK_TIMEOUT_MS : DEFAULT_TIMEOUT_MS),
-    );
+    let killTimer: NodeJS.Timeout | undefined;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      signalGroup(child, "SIGTERM");
+      killTimer = setTimeout(() => {
+        signalGroup(child, "SIGKILL");
+      }, KILL_GRACE_MS);
+    }, timeoutFor(options));
     child.on("error", (error) => {
       clearTimeout(timer);
+      clearTimeout(killTimer);
       reject(error);
     });
     child.on("close", (exitCode) => {
       clearTimeout(timer);
+      clearTimeout(killTimer);
       resolve({
         exitCode,
         stdout: Buffer.concat(out),

@@ -4,6 +4,7 @@ import type {
   GitBranches,
   GitCommit,
   GitCommitFile,
+  GitMergeResult,
   GitConflictChoice,
   GitRemote,
   GitState,
@@ -27,15 +28,16 @@ export type GitApi = Pick<
   | "gitCommitFiles"
   | "gitFetch"
   | "gitFetchUpstream"
-  | "gitMerge"
-  | "gitPush"
   | "gitSwitchBranch"
   | "gitCreateBranch"
   | "gitAddRemote"
   | "gitBranches"
   | "gitRemotes"
   | "onGitChanged"
->;
+> & {
+  readonly gitMerge: () => Promise<GitMergeResult>;
+  readonly gitPush: () => Promise<GitActionResult>;
+};
 
 export interface EditorSession {
   saveAll(): Promise<boolean>;
