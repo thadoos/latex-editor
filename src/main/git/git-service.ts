@@ -7,6 +7,7 @@ import type {
   GitDiffSides,
   GitDiffTarget,
   GitLineChange,
+  GitMergeResult,
   GitLogRequest,
   GitRemote,
   GitState,
@@ -111,16 +112,16 @@ export class GitService {
     return this.#mutate(() => this.#repository.fetch());
   }
 
-  pull(): Promise<GitActionResult> {
-    return this.#mutate(() => this.#repository.pull());
+  fetchUpstream(): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.fetchUpstream());
+  }
+
+  merge(): Promise<GitMergeResult> {
+    return this.#mutate(() => this.#repository.merge());
   }
 
   push(): Promise<GitActionResult> {
     return this.#mutate(() => this.#repository.push());
-  }
-
-  sync(): Promise<GitActionResult> {
-    return this.#mutate(() => this.#repository.sync());
   }
 
   switchBranch(name: string): Promise<GitActionResult> {
@@ -147,7 +148,7 @@ export class GitService {
     return this.#repository.lineChanges(path);
   }
 
-  async #mutate(action: () => Promise<GitActionResult>): Promise<GitActionResult> {
+  async #mutate<T>(action: () => Promise<T>): Promise<T> {
     try {
       return await action();
     } finally {

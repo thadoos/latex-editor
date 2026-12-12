@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { access, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { makeProject } from "../test-support";
@@ -85,27 +85,6 @@ describe("GitRepository network operations", () => {
     expect(await exists(join(work, "b.tex"))).toBe(false);
   });
 
-  it("pull fast-forwards", async () => {
-    const { work, other } = await makeConnected();
-    await pushFromOther(other, "b.tex", "two\n");
-    const repo = await GitRepository.open(work);
-    expect(await repo.pull()).toEqual({ ok: true });
-    expect(await readFile(join(work, "b.tex"), "utf8")).toBe("two\n");
-    expect((await statusOf(repo)).behind).toBe(0);
-  });
-
-  it("pull refuses when diverged with the mapped message", async () => {
-    const { work, other } = await makeConnected();
-    await pushFromOther(other, "b.tex", "two\n");
-    await writeFile(join(work, "c.tex"), "three\n");
-    commitAll(work, "local");
-    const repo = await GitRepository.open(work);
-    expect(await repo.pull()).toEqual({
-      ok: false,
-      message: "Can't fast-forward. Pull in a terminal to merge or rebase.",
-    });
-  });
-
   it("push sets upstream the first time", async () => {
     const bare = await makeBare();
     const work = await makeWork();
@@ -142,49 +121,14 @@ describe("GitRepository network operations", () => {
     });
   });
 
-  it("sync pulls then pushes", async () => {
-    const { bare, work, other } = await makeConnected();
-    await pushFromOther(other, "b.tex", "two\n");
-    const repo = await GitRepository.open(work);
-    expect(await repo.sync()).toEqual({ ok: true });
-    expect(await readFile(join(work, "b.tex"), "utf8")).toBe("two\n");
-    await writeFile(join(work, "c.tex"), "three\n");
-    commitAll(work, "local");
-    expect(await repo.sync()).toEqual({ ok: true });
-    expect(git(bare, "rev-parse", "main")).toBe(git(work, "rev-parse", "HEAD"));
-  });
-
-  it("sync stops at the pull failure and does not push", async () => {
-    const { bare, work, other } = await makeConnected();
-    await pushFromOther(other, "b.tex", "two\n");
-    const remoteHead = git(bare, "rev-parse", "main");
-    await writeFile(join(work, "c.tex"), "three\n");
-    commitAll(work, "local");
-    const repo = await GitRepository.open(work);
-    const result = await repo.sync();
-    expect(result.ok).toBe(false);
-    expect(git(bare, "rev-parse", "main")).toBe(remoteHead);
-  });
-
-  it("sync without an upstream skips pull and publishes", async () => {
-    const bare = await makeBare();
-    const work = await makeWork();
-    commitAll(work, "first");
-    git(work, "remote", "add", "origin", bare);
-    const repo = await GitRepository.open(work);
-    expect(await repo.sync()).toEqual({ ok: true });
-    expect((await statusOf(repo)).upstream).toBe("origin/main");
-  });
-
   it("no remote returns No remote configured", async () => {
     const work = await makeWork();
     commitAll(work, "first");
     const repo = await GitRepository.open(work);
     const expected = { ok: false, message: "No remote configured." };
     expect(await repo.fetch()).toEqual(expected);
-    expect(await repo.pull()).toEqual(expected);
+    expect(await repo.fetchUpstream()).toEqual(expected);
     expect(await repo.push()).toEqual(expected);
-    expect(await repo.sync()).toEqual(expected);
   });
 
   it("unborn repo returns the first-commit message", async () => {
@@ -193,9 +137,8 @@ describe("GitRepository network operations", () => {
     git(work, "remote", "add", "origin", bare);
     const repo = await GitRepository.open(work);
     const expected = { ok: false, message: "Make a first commit before syncing." };
-    expect(await repo.pull()).toEqual(expected);
+    expect(await repo.fetchUpstream()).toEqual(expected);
     expect(await repo.push()).toEqual(expected);
-    expect(await repo.sync()).toEqual(expected);
   });
 
   it("detached HEAD returns the branch message", async () => {
@@ -203,9 +146,8 @@ describe("GitRepository network operations", () => {
     git(work, "checkout", "-q", "--detach");
     const repo = await GitRepository.open(work);
     const expected = { ok: false, message: "Switch to a branch first." };
-    expect(await repo.pull()).toEqual(expected);
+    expect(await repo.fetchUpstream()).toEqual(expected);
     expect(await repo.push()).toEqual(expected);
-    expect(await repo.sync()).toEqual(expected);
   });
 
   it("push without upstream and multiple remotes but no origin explains itself", async () => {
@@ -256,8 +198,10 @@ describe("GitRepository network operations", () => {
     const work = await makeWork();
     commitAll(work, "first");
     git(work, "remote", "add", "origin", payload);
+    git(work, "config", "branch.main.remote", "origin");
+    git(work, "config", "branch.main.merge", "refs/heads/main");
     const repo = await GitRepository.open(work);
-    const results = [await repo.fetch(), await repo.pull(), await repo.push(), await repo.sync()];
+    const results = [await repo.fetch(), await repo.fetchUpstream(), await repo.push()];
     for (const result of results) expect(result.ok).toBe(false);
     expect(await exists(marker)).toBe(false);
   });
@@ -269,7 +213,7 @@ describe("GitRepository network operations", () => {
       const marker = join(markerDir, "pwned");
       await configure(work, marker);
       const repo = await GitRepository.open(work);
-      const results = [await repo.fetch(), await repo.pull(), await repo.push(), await repo.sync()];
+      const results = [await repo.fetch(), await repo.fetchUpstream(), await repo.push()];
       return { results, marker };
     }
 
@@ -465,7 +409,7 @@ describe("GitRepository network operations", () => {
         `garbage line\n[core]\n\tsshCommand = touch ${marker}\n`,
       );
       const repo = await GitRepository.open(work);
-      const results = [await repo.fetch(), await repo.pull(), await repo.push(), await repo.sync()];
+      const results = [await repo.fetch(), await repo.fetchUpstream(), await repo.push()];
       for (const result of results) expect(result.ok).toBe(false);
       expect(await exists(marker)).toBe(false);
     });
@@ -492,12 +436,7 @@ describe("GitRepository network operations", () => {
         });
         try {
           const repo = await GitRepository.open(work);
-          const results = [
-            await repo.fetch(),
-            await repo.pull(),
-            await repo.push(),
-            await repo.sync(),
-          ];
+          const results = [await repo.fetch(), await repo.fetchUpstream(), await repo.push()];
           return { results, networkCalls };
         } finally {
           vi.mocked(runGit).mockReset();
@@ -541,7 +480,7 @@ describe("GitRepository network operations", () => {
       await pushFromOther(other, "b.tex", "two\n");
       const repo = await GitRepository.open(work);
       expect(await repo.fetch()).toEqual({ ok: true });
-      expect(await repo.sync()).toEqual({ ok: true });
+      expect(await repo.fetchUpstream()).toEqual({ ok: true });
     });
   });
 });

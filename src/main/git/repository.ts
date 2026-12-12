@@ -13,13 +13,21 @@ import type {
   GitDiffSides,
   GitDiffTarget,
   GitLineChange,
+  GitMergeResult,
   GitLogRequest,
   GitRemote,
   GitState,
 } from "../../shared/git";
 import { createBackup, type BackupEntry } from "../backup";
 import { decodeText } from "../project/text-files";
-import { mapGitError, type GitNetworkOperation } from "./error-messages";
+import {
+  IDENTITY_MARKERS,
+  IDENTITY_MESSAGE,
+  mapGitError,
+  mapMergeError,
+  tailLines,
+  type GitNetworkOperation,
+} from "./error-messages";
 import {
   parseIndexStages,
   parseLineChanges,
@@ -76,17 +84,28 @@ const BACKUP_SAVED_SUFFIX = " Your files are saved in the backup.";
 const MERGING_MESSAGE = "A merge is in progress. Finish or abort it first.";
 const ATTRIBUTES_UNREADABLE_MESSAGE =
   "Could not read git attributes to check for conflict markers.";
-const IDENTITY_MARKERS = [
-  "Please tell me who you are",
-  "unable to auto-detect email",
-  "auto-detection is disabled",
-  "Author identity unknown",
+const MERGE_SETTING_REGEXP = "^(merge\\..*\\.driver|merge\\.default|branch\\..*\\.mergeoptions)$";
+const ANY_SCOPE_MERGE_SETTING = /^branch\..*\.mergeoptions$/;
+const NO_UPSTREAM_MESSAGE = "This branch has no upstream branch.";
+const MERGE_ARGS = [
+  ...[
+    "merge.conflictStyle=merge",
+    "merge.renames=true",
+    "merge.directoryRenames=conflict",
+    "rerere.enabled=false",
+  ].flatMap((setting) => ["-c", setting]),
+  "merge",
+  "--no-edit",
+  "--ff",
+  "--commit",
+  "--no-squash",
+  "--no-autostash",
+  "--no-log",
+  "--no-signoff",
+  "--no-stat",
+  "--strategy=ort",
+  "@{upstream}",
 ];
-const IDENTITY_MESSAGE = [
-  "Git needs your name and email to commit. Run these in a terminal, then try again:",
-  'git config --global user.name "Your Name"',
-  'git config --global user.email "you@example.com"',
-].join("\n");
 
 function assertProjectPath(root: string, path: string): void {
   if (path === "") throw new Error("Path must not be empty");
@@ -151,6 +170,12 @@ function outputLine(result: RunGitResult): string {
 }
 
 type Attributes = Map<string, Map<string, string>>;
+
+interface ConfigEntry {
+  readonly scope: string;
+  readonly key: string;
+  readonly value: string;
+}
 
 function parseAttributes(output: string): Attributes {
   const fields = output.split("\0");
@@ -259,16 +284,16 @@ export class GitRepository {
     return this.#enqueue(() => this.#fetch());
   }
 
-  pull(): Promise<GitActionResult> {
-    return this.#enqueue(() => this.#pull());
+  fetchUpstream(): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#fetchUpstream());
+  }
+
+  merge(): Promise<GitMergeResult> {
+    return this.#enqueue(() => this.#merge());
   }
 
   push(): Promise<GitActionResult> {
     return this.#enqueue(() => this.#push());
-  }
-
-  sync(): Promise<GitActionResult> {
-    return this.#enqueue(() => this.#sync());
   }
 
   branches(): Promise<GitBranches> {
@@ -346,26 +371,48 @@ export class GitRepository {
     }
   }
 
-  async #blockedByLocalCommand(): Promise<string | null> {
+  async #configEntries(pattern: string): Promise<ConfigEntry[] | null> {
     let result: RunGitResult;
     try {
       result = await this.#git(
-        ["config", "--includes", "--show-scope", "--null", "--get-regexp", SENSITIVE_KEY_REGEXP],
+        ["config", "--includes", "--show-scope", "--null", "--get-regexp", pattern],
         { readOnly: true },
       );
     } catch {
-      return CONFIG_UNVERIFIED_MESSAGE;
+      return null;
     }
-    if (result.exitCode === 1 && !result.timedOut) return null;
-    if (result.exitCode !== 0 || result.timedOut) return CONFIG_UNVERIFIED_MESSAGE;
+    if (result.exitCode === 1 && !result.timedOut) return [];
+    if (result.exitCode !== 0 || result.timedOut) return null;
     const fields = result.stdout.toString("utf8").split("\0");
+    const entries: ConfigEntry[] = [];
     for (let index = 0; index + 1 < fields.length; index += 2) {
-      const scope = fields[index] ?? "";
       const entry = fields[index + 1] ?? "";
-      if (!REPO_CONTROLLED_SCOPES.has(scope)) continue;
       const separator = entry.indexOf("\n");
-      const key = separator === -1 ? entry : entry.slice(0, separator);
-      const value = separator === -1 ? "" : entry.slice(separator + 1);
+      entries.push({
+        scope: fields[index] ?? "",
+        key: separator === -1 ? entry : entry.slice(0, separator),
+        value: separator === -1 ? "" : entry.slice(separator + 1),
+      });
+    }
+    return entries;
+  }
+
+  async #blockedByMergeSetting(): Promise<string | null> {
+    const entries = await this.#configEntries(MERGE_SETTING_REGEXP);
+    if (entries === null) return CONFIG_UNVERIFIED_MESSAGE;
+    const found = entries.find(
+      ({ scope, key }) => REPO_CONTROLLED_SCOPES.has(scope) || ANY_SCOPE_MERGE_SETTING.test(key),
+    );
+    return found === undefined
+      ? null
+      : `Git setting ${found.key} changes how merges work. Remove it, then try again.`;
+  }
+
+  async #blockedByLocalCommand(): Promise<string | null> {
+    const entries = await this.#configEntries(SENSITIVE_KEY_REGEXP);
+    if (entries === null) return CONFIG_UNVERIFIED_MESSAGE;
+    for (const { scope, key, value } of entries) {
+      if (!REPO_CONTROLLED_SCOPES.has(scope)) continue;
       if (COMMAND_KEY_PATTERN.test(key) || isUnsafeCredentialHelper(key, value)) {
         return `This repository's git config sets a custom command (${key}). Network operations are blocked; remove it from the repository config if you trust it.`;
       }
@@ -404,15 +451,48 @@ export class GitRepository {
     return this.#network("fetch", ["fetch", "--all", "--prune"]);
   }
 
-  async #pull(): Promise<GitActionResult> {
+  async #fetchUpstream(): Promise<GitActionResult> {
     try {
       if (await this.#isMerging()) return { ok: false, message: MERGING_MESSAGE };
-      const refused = this.#syncGuard(await this.#headInfo(), await this.#remoteNames());
+      const head = await this.#headInfo();
+      const refused = this.#syncGuard(head, await this.#remoteNames());
       if (refused) return refused;
+      if (head.upstream === null || head.branch === null) return { ok: true };
+      const remote = await this.#git(["config", "--get", `branch.${head.branch}.remote`], {
+        readOnly: true,
+      });
+      return await this.#network("fetch", ["fetch", "--prune", "--", outputLine(remote)]);
     } catch (error) {
       return failure(error);
     }
-    return this.#network("pull", ["pull", "--ff-only"]);
+  }
+
+  async #merge(): Promise<GitMergeResult> {
+    const failed = (message: string): GitMergeResult => ({ kind: "failed", message });
+    try {
+      if (await this.#isMerging()) return failed(MERGING_MESSAGE);
+      const head = await this.#headInfo();
+      if (head.branch === null) return failed("Switch to a branch first.");
+      if (!head.hasCommits) return failed("Make a first commit before syncing.");
+      if (head.upstream === null) return failed(NO_UPSTREAM_MESSAGE);
+      const blocked =
+        (await this.#blockedByLocalCommand()) ?? (await this.#blockedByMergeSetting());
+      if (blocked !== null) return failed(blocked);
+      const result = await this.#git(MERGE_ARGS);
+      if (result.exitCode === 0) return { kind: "done" };
+      if (!(await this.#isMerging())) return failed(mapMergeError(result.stderr));
+      const unmerged = await this.#git(["ls-files", "-u", "-z"], {
+        cwd: await this.#top(),
+        readOnly: true,
+      });
+      const output = `${result.stdout.toString("utf8")}\n${result.stderr}`;
+      return {
+        kind: "merging",
+        message: unmerged.stdout.length > 0 ? null : tailLines(output) || null,
+      };
+    } catch (error) {
+      return failed(isMissingGit(error) ? "Git is not installed" : messageOf(error));
+    }
   }
 
   async #push(): Promise<GitActionResult> {
@@ -434,25 +514,6 @@ export class GitRepository {
       return { ok: false, message: "Multiple remotes and no origin; push from a terminal." };
     }
     return this.#network("push", ["push", "-u", "--", remote, head.branch]);
-  }
-
-  async #sync(): Promise<GitActionResult> {
-    let head: ParsedStatus;
-    let remotes: string[];
-    try {
-      if (await this.#isMerging()) return { ok: false, message: MERGING_MESSAGE };
-      head = await this.#headInfo();
-      remotes = await this.#remoteNames();
-      const refused = this.#syncGuard(head, remotes);
-      if (refused) return refused;
-    } catch (error) {
-      return failure(error);
-    }
-    if (head.upstream !== null) {
-      const pulled = await this.#network("pull", ["pull", "--ff-only"]);
-      if (!pulled.ok) return pulled;
-    }
-    return this.#pushChecked(head, remotes);
   }
 
   async #branchNameError(name: string): Promise<string | null> {

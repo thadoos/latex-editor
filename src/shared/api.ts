@@ -8,6 +8,7 @@ import type {
   GitDiffSides,
   GitDiffTarget,
   GitLineChange,
+  GitMergeResult,
   GitLogRequest,
   GitRemote,
   GitState,
@@ -285,9 +286,9 @@ export interface LatexAppApi {
   gitCommitFiles(hash: string): Promise<readonly GitCommitFile[]>;
   gitDiffSides(target: GitDiffTarget): Promise<GitDiffSides>;
   gitFetch(): Promise<GitActionResult>;
-  gitPull(): Promise<GitActionResult>;
+  gitFetchUpstream(): Promise<GitActionResult>;
+  gitMerge(): Promise<GitMergeResult>;
   gitPush(): Promise<GitActionResult>;
-  gitSync(): Promise<GitActionResult>;
   gitSwitchBranch(name: string): Promise<GitActionResult>;
   gitCreateBranch(name: string): Promise<GitActionResult>;
   gitAddRemote(name: string, url: string): Promise<GitActionResult>;
@@ -374,9 +375,9 @@ export const IpcChannel = {
   gitCommitFiles: "git:commit-files",
   gitDiffSides: "git:diff-sides",
   gitFetch: "git:fetch",
-  gitPull: "git:pull",
+  gitFetchUpstream: "git:fetch-upstream",
+  gitMerge: "git:merge",
   gitPush: "git:push",
-  gitSync: "git:sync",
   gitSwitchBranch: "git:switch-branch",
   gitCreateBranch: "git:create-branch",
   gitAddRemote: "git:add-remote",

@@ -99,6 +99,11 @@ export interface GitLogRequest {
 
 export type GitConflictChoice = "ours" | "theirs" | "delete";
 
+export type GitMergeResult =
+  | { readonly kind: "done" }
+  | { readonly kind: "merging"; readonly message: string | null }
+  | { readonly kind: "failed"; readonly message: string };
+
 export interface GitAbortResult {
   readonly ok: boolean;
   readonly message: string | null;

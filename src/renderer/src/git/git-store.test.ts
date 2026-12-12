@@ -57,9 +57,9 @@ function makeApi(overrides: Partial<GitApi> = {}) {
     gitLog: vi.fn(() => Promise.resolve([])),
     gitCommitFiles: vi.fn(() => Promise.resolve([])),
     gitFetch: vi.fn(() => Promise.resolve({ ok: true as const })),
-    gitPull: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitFetchUpstream: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitMerge: vi.fn(() => Promise.resolve({ kind: "done" as const })),
     gitPush: vi.fn(() => Promise.resolve({ ok: true as const })),
-    gitSync: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitSwitchBranch: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitCreateBranch: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitAddRemote: vi.fn(() => Promise.resolve({ ok: true as const })),
@@ -213,10 +213,10 @@ describe("GitStore", () => {
     expect(store.getSnapshot().state).toEqual(REPO);
   });
 
-  it("sync sets syncing and clears it on success", async () => {
+  it("push sets syncing and clears it on success", async () => {
     let resolve: (value: { ok: true }) => void = () => undefined;
     const { api } = makeApi({
-      gitSync: vi.fn(
+      gitPush: vi.fn(
         () =>
           new Promise<{ ok: true }>((done) => {
             resolve = done;
@@ -224,8 +224,8 @@ describe("GitStore", () => {
       ),
     });
     const store = new GitStore(api, EDITORS);
-    const pending = store.sync();
-    expect(store.getSnapshot().syncing).toBe("sync");
+    const pending = store.push();
+    expect(store.getSnapshot().syncing).toBe("push");
     resolve({ ok: true });
     expect(await pending).toBe(true);
     expect(store.getSnapshot().syncing).toBeNull();
@@ -243,11 +243,11 @@ describe("GitStore", () => {
 
   it("a failed result sets the error message", async () => {
     const { api } = makeApi({
-      gitPull: vi.fn(() => Promise.resolve({ ok: false as const, message: "Can't fast-forward." })),
+      gitFetchUpstream: vi.fn(() => Promise.resolve({ ok: false as const, message: "Offline." })),
     });
     const store = new GitStore(api, EDITORS);
     expect(await store.pull()).toBe(false);
-    expect(store.getSnapshot().error).toBe("Can't fast-forward.");
+    expect(store.getSnapshot().error).toBe("Offline.");
     expect(store.getSnapshot().syncing).toBeNull();
   });
 
@@ -461,5 +461,91 @@ describe("GitStore resolve conflict", () => {
     expect(await store.resolveConflict("a.tex", "theirs")).toBe(true);
     expect(runLocked).toHaveBeenCalledOnce();
     expect(api.gitResolveConflict).toHaveBeenCalledWith("a.tex", "theirs");
+  });
+});
+
+describe("GitStore pull and sync", () => {
+  const tracking = {
+    ...REPO,
+    status: { ...REPO.status, upstream: "origin/main" },
+  } as typeof REPO;
+
+  function setup(overrides: Partial<GitApi> = {}, editors: Partial<EditorSession> = {}) {
+    const steps: string[] = [];
+    const { api } = makeApi({
+      gitState: vi.fn(() => Promise.resolve(tracking)),
+      gitFetchUpstream: vi.fn(() => {
+        steps.push("fetch");
+        return Promise.resolve({ ok: true as const });
+      }),
+      gitMerge: vi.fn(() => {
+        steps.push("merge");
+        return Promise.resolve({ kind: "done" as const });
+      }),
+      gitPush: vi.fn(() => {
+        steps.push("push");
+        return Promise.resolve({ ok: true as const });
+      }),
+      ...overrides,
+    });
+    const store = new GitStore(api, {
+      ...EDITORS,
+      runLocked: async (task) => {
+        steps.push("lock");
+        return { value: await task() };
+      },
+      ...editors,
+    });
+    return { api, store, steps };
+  }
+
+  it("pull fetches before locking and merging", async () => {
+    const { store, steps } = setup();
+    expect(await store.pull()).toBe(true);
+    expect(steps).toEqual(["fetch", "lock", "merge"]);
+  });
+
+  it("sync pushes only after a clean merge", async () => {
+    const { store, steps } = setup();
+    expect(await store.sync()).toBe(true);
+    expect(steps).toEqual(["fetch", "lock", "merge", "push"]);
+  });
+
+  it.each([
+    [{ kind: "merging" as const, message: null }, null],
+    [{ kind: "merging" as const, message: "hook said no" }, "hook said no"],
+    [{ kind: "failed" as const, message: "Nope." }, "Nope."],
+  ])("sync does not push after %j", async (result, error) => {
+    const { api, store } = setup({ gitMerge: vi.fn(() => Promise.resolve(result)) });
+    expect(await store.sync()).toBe(false);
+    expect(api.gitPush).not.toHaveBeenCalled();
+    expect(store.getSnapshot().error).toBe(error);
+  });
+
+  it("sync without an upstream skips the merge", async () => {
+    const { api, store } = setup({ gitState: vi.fn(() => Promise.resolve(REPO)) });
+    expect(await store.sync()).toBe(true);
+    expect(api.gitMerge).not.toHaveBeenCalled();
+    expect(api.gitPush).toHaveBeenCalledOnce();
+  });
+
+  it("does not merge when buffers cannot be saved", async () => {
+    const { api, store } = setup({}, { runLocked: () => Promise.resolve(null) });
+    expect(await store.sync()).toBe(false);
+    expect(api.gitMerge).not.toHaveBeenCalled();
+    expect(api.gitPush).not.toHaveBeenCalled();
+    expect(store.getSnapshot().error).toBe("Save your changes, then pull again.");
+  });
+
+  it("does not merge after the store is disposed", async () => {
+    const context = setup({
+      gitFetchUpstream: vi.fn(() => {
+        context.store.dispose();
+        return Promise.resolve({ ok: true as const });
+      }),
+    });
+    await context.store.sync();
+    expect(context.api.gitMerge).not.toHaveBeenCalled();
+    expect(context.api.gitPush).not.toHaveBeenCalled();
   });
 });

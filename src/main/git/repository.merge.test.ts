@@ -264,12 +264,13 @@ describe("GitRepository merge guards", () => {
     await expectRefused(popped, (repo) => repo.unstageAll(), conflicted);
   });
 
-  it("switch, create, pull and sync are refused during a merge", async () => {
+  it("switch, create, fetch upstream and merge are refused during a merge", async () => {
     const root = await mergeOneConflict();
     await expectRefused(root, (repo) => repo.switchBranch("other"), MERGING);
     await expectRefused(root, (repo) => repo.createBranch("fresh"), MERGING);
-    await expectRefused(root, (repo) => repo.pull(), MERGING);
-    await expectRefused(root, (repo) => repo.sync(), MERGING);
+    await expectRefused(root, (repo) => repo.fetchUpstream(), MERGING);
+    const repo = await GitRepository.open(root);
+    expect(await repo.merge()).toEqual({ kind: "failed", message: MERGING });
   });
 
   it("stage and stage all refuse leftover markers", async () => {
@@ -682,5 +683,266 @@ describe("GitRepository resolve conflict", () => {
     const { repo } = await openWithBackups(root);
     expect(await repo.resolveConflict(name, "theirs")).toEqual({ ok: true });
     expect(await readFile(join(root, name), "utf8")).toBe("theirs\n");
+  });
+});
+
+function configureClone(root: string): void {
+  git(root, "config", "user.name", "Test User");
+  git(root, "config", "user.email", "test@example.com");
+  git(root, "config", "commit.gpgsign", "false");
+}
+
+async function commitIn(root: string, files: Record<string, string>): Promise<void> {
+  for (const [path, content] of Object.entries(files)) {
+    await writeFile(join(root, path), content);
+  }
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", Object.keys(files).join(" "));
+}
+
+async function makeClones() {
+  const bare = await makeProject({});
+  git(bare, "init", "--bare", "-q", "-b", "main");
+  const work = await makeProject({});
+  git(work, "init", "-q", "-b", "main");
+  configureClone(work);
+  await commitIn(work, { "a.tex": "base\n", "b.tex": "base\n" });
+  git(work, "remote", "add", "origin", bare);
+  git(work, "push", "-q", "-u", "origin", "main");
+  const other = await makeProject({});
+  git(other, "clone", "-q", bare, ".");
+  configureClone(other);
+  const push = async (files: Record<string, string>) => {
+    await commitIn(other, files);
+    git(other, "push", "-q");
+  };
+  const pull = async () => {
+    const repo = await GitRepository.open(work);
+    expect(await repo.fetchUpstream()).toEqual({ ok: true });
+    return repo.merge();
+  };
+  return { bare, work, other, push, pull };
+}
+
+async function diverged(theirs: Record<string, string> = { "a.tex": "theirs\n" }) {
+  const clones = await makeClones();
+  await clones.push(theirs);
+  await commitIn(clones.work, { "b.tex": "ours\n" });
+  return clones;
+}
+
+async function conflicting() {
+  const clones = await makeClones();
+  await clones.push({ "a.tex": "theirs\n" });
+  await commitIn(clones.work, { "a.tex": "ours\n" });
+  return clones;
+}
+
+async function globalConfig(text: string): Promise<void> {
+  const file = join(await makeProject({ gitconfig: text }), "gitconfig");
+  vi.stubEnv("GIT_CONFIG_GLOBAL", file);
+  vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
+}
+
+function headSubject(root: string): string {
+  return git(root, "log", "-1", "--format=%s").trim();
+}
+
+function parentCount(root: string): number {
+  return git(root, "log", "-1", "--format=%P").trim().split(" ").length;
+}
+
+describe("GitRepository merge", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("merges diverged work cleanly with the default message", async () => {
+    const { work, pull } = await diverged();
+    expect(await pull()).toEqual({ kind: "done" });
+    expect(await readFile(join(work, "a.tex"), "utf8")).toBe("theirs\n");
+    expect(parentCount(work)).toBe(2);
+    expect(headSubject(work)).toBe("Merge remote-tracking branch 'origin/main'");
+  });
+
+  it("fast-forwards when possible", async () => {
+    const { work, push, pull } = await makeClones();
+    await push({ "a.tex": "theirs\n" });
+    expect(await pull()).toEqual({ kind: "done" });
+    expect(parentCount(work)).toBe(1);
+    expect(await readFile(join(work, "a.tex"), "utf8")).toBe("theirs\n");
+  });
+
+  it("leaves a merge in progress on conflicts", async () => {
+    const { work, pull } = await conflicting();
+    expect(await pull()).toEqual({ kind: "merging", message: null });
+    expect((await statusOf(work)).merging).toBe(true);
+  });
+
+  it("reports a failing pre-merge-commit hook as a merge without conflicts", async () => {
+    const { work, pull } = await diverged();
+    await writeFile(
+      join(work, ".git", "hooks", "pre-merge-commit"),
+      "#!/bin/sh\necho hook says no >&2\nexit 1\n",
+      { mode: 0o755 },
+    );
+    const result = await pull();
+    expect(result.kind).toBe("merging");
+    expect(result.kind === "merging" && result.message).toContain("hook says no");
+    expect((await statusOf(work)).unresolved).toBe(0);
+  });
+
+  it.each([
+    ["unstaged", "a.tex", false, "Commit your changes first, then pull again."],
+    ["staged", "a.tex", true, "Commit your changes first, then pull again."],
+    [
+      "untracked",
+      "new.tex",
+      false,
+      "Untracked files are in the way. Move or commit them, then pull again: new.tex",
+    ],
+  ])("refuses over %s changes", async (_, path, staged, message) => {
+    const { work, pull } = await diverged({ [path]: "theirs\n" });
+    await writeFile(join(work, path), "mine\n");
+    if (staged) git(work, "add", path);
+    expect(await pull()).toEqual({ kind: "failed", message });
+    expect(await readFile(join(work, path), "utf8")).toBe("mine\n");
+    expect((await statusOf(work)).merging).toBe(false);
+  });
+
+  it("explains unrelated histories", async () => {
+    const { work, other, pull } = await makeClones();
+    git(other, "switch", "-q", "--orphan", "fresh");
+    await commitIn(other, { "z.tex": "z\n" });
+    git(other, "push", "-q", "-f", "origin", "fresh:main");
+    expect(await pull()).toEqual({
+      kind: "failed",
+      message: "The remote history is unrelated to this one, so it can't be merged here.",
+    });
+    expect((await statusOf(work)).merging).toBe(false);
+  });
+
+  it("explains a missing identity", async () => {
+    const { work, pull } = await diverged();
+    await globalConfig("[user]\n\tuseConfigOnly = true\n");
+    git(work, "config", "--unset", "user.name");
+    git(work, "config", "--unset", "user.email");
+    const result = await pull();
+    expect(result.kind !== "done" && result.message).toContain("Git needs your name and email");
+  });
+
+  it("explains a deleted upstream branch", async () => {
+    const { work, bare } = await makeClones();
+    git(bare, "update-ref", "-d", "refs/heads/main");
+    const repo = await GitRepository.open(work);
+    expect(await repo.fetchUpstream()).toEqual({ ok: true });
+    expect(await repo.merge()).toEqual({
+      kind: "failed",
+      message: "The upstream branch no longer exists on the remote.",
+    });
+  });
+
+  it("fetches only the upstream remote", async () => {
+    const { work, push } = await makeClones();
+    git(work, "remote", "add", "broken", join(work, "missing.git"));
+    await push({ "a.tex": "theirs\n" });
+    const repo = await GitRepository.open(work);
+    expect(await repo.fetchUpstream()).toEqual({ ok: true });
+    expect(await repo.merge()).toEqual({ kind: "done" });
+  });
+
+  it("refuses without an upstream", async () => {
+    const work = await makeMergeRepo({ "a.tex": "base\n" }, {}, {});
+    const repo = await GitRepository.open(work);
+    expect(await repo.merge()).toEqual({
+      kind: "failed",
+      message: "This branch has no upstream branch.",
+    });
+  });
+
+  it("still merges with merge.ff=only", async () => {
+    const { work, pull } = await diverged();
+    git(work, "config", "merge.ff", "only");
+    expect(await pull()).toEqual({ kind: "done" });
+  });
+
+  it("does not autostash", async () => {
+    const { work, pull } = await diverged();
+    git(work, "config", "merge.autoStash", "true");
+    await writeFile(join(work, "a.tex"), "mine\n");
+    expect((await pull()).kind).toBe("failed");
+    expect(git(work, "stash", "list")).toBe("");
+  });
+
+  it("is unchanged by merge.log and merge.stat", async () => {
+    const { work, pull } = await diverged();
+    git(work, "config", "merge.log", "true");
+    git(work, "config", "merge.stat", "true");
+    expect(await pull()).toEqual({ kind: "done" });
+    expect(git(work, "log", "-1", "--format=%B").trim()).toBe(
+      "Merge remote-tracking branch 'origin/main'",
+    );
+  });
+
+  it.each([
+    ["branch.main.mergeoptions", "--no-ff", "branch.main.mergeoptions"],
+    ["merge.evil.driver", "touch pwned", "merge.evil.driver"],
+    ["merge.default", "evil", "merge.default"],
+  ])("refuses a repository %s", async (key, value, reported) => {
+    const { work, pull } = await diverged();
+    git(work, "config", key, value);
+    const head = git(work, "rev-parse", "HEAD");
+    expect(await pull()).toEqual({
+      kind: "failed",
+      message: `Git setting ${reported} changes how merges work. Remove it, then try again.`,
+    });
+    expect(git(work, "rev-parse", "HEAD")).toBe(head);
+  });
+
+  it("refuses global branch mergeoptions", async () => {
+    const { work, pull } = await diverged();
+    await globalConfig('[branch "main"]\n\tmergeoptions = -s ours\n');
+    const head = git(work, "rev-parse", "HEAD");
+    expect((await pull()).kind).toBe("failed");
+    expect(git(work, "rev-parse", "HEAD")).toBe(head);
+  });
+
+  it("allows a global merge driver", async () => {
+    const { pull } = await diverged();
+    await globalConfig('[merge "mine"]\n\tdriver = false\n');
+    expect(await pull()).toEqual({ kind: "done" });
+  });
+
+  it("never lets rerere resolve a conflict silently", async () => {
+    const { work, pull } = await conflicting();
+    git(work, "config", "rerere.enabled", "true");
+    const ours = git(work, "rev-parse", "HEAD").trim();
+    git(work, "fetch", "-q");
+    expect(() => git(work, "merge", "origin/main")).toThrow();
+    await writeFile(join(work, "a.tex"), "recorded\n");
+    git(work, "commit", "-q", "-a", "--no-edit");
+    git(work, "reset", "-q", "--hard", ours);
+    expect(await pull()).toEqual({ kind: "merging", message: null });
+    expect(await readFile(join(work, "a.tex"), "utf8")).toContain("<<<<<<< ");
+  });
+
+  it("writes plain merge markers despite a diff3 conflictStyle", async () => {
+    const { work, pull } = await conflicting();
+    git(work, "config", "merge.conflictStyle", "diff3");
+    await pull();
+    expect(await readFile(join(work, "a.tex"), "utf8")).not.toContain("|||||||");
+  });
+});
+
+describe("GitRepository merge command guard", () => {
+  it("does not merge when the repository config sets a signing program", async () => {
+    const { work, push } = await diverged();
+    await push({ "c.tex": "theirs\n" });
+    git(work, "fetch", "-q");
+    git(work, "config", "gpg.program", "false");
+    const head = git(work, "rev-parse", "HEAD");
+    const result = await (await GitRepository.open(work)).merge();
+    expect(result.kind === "failed" && result.message).toContain("gpg.program");
+    expect(git(work, "rev-parse", "HEAD")).toBe(head);
   });
 });

@@ -26,9 +26,9 @@ export type GitApi = Pick<
   | "gitLog"
   | "gitCommitFiles"
   | "gitFetch"
-  | "gitPull"
+  | "gitFetchUpstream"
+  | "gitMerge"
   | "gitPush"
-  | "gitSync"
   | "gitSwitchBranch"
   | "gitCreateBranch"
   | "gitAddRemote"
@@ -79,6 +79,8 @@ export const DRAFT_WRITE_DELAY_MS = 300;
 
 export const HISTORY_PAGE_SIZE = 100;
 
+type NetworkOutcome = GitActionResult | { readonly ok: false; readonly message: string | null };
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -105,6 +107,7 @@ export class GitStore {
   readonly #unsubscribe: () => void;
   #historyRequest = 0;
   #commitFilesRequest = 0;
+  #disposed = false;
   #draftTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -126,6 +129,7 @@ export class GitStore {
   readonly getSnapshot = (): GitStoreSnapshot => this.#snapshot;
 
   dispose(): void {
+    this.#disposed = true;
     this.#flushDraft();
     this.#unsubscribe();
     this.#listeners.clear();
@@ -233,7 +237,7 @@ export class GitStore {
   }
 
   pull(): Promise<boolean> {
-    return this.#network("pull", () => this.api.gitPull());
+    return this.#network("pull", () => this.#pullUpstream());
   }
 
   push(): Promise<boolean> {
@@ -241,7 +245,7 @@ export class GitStore {
   }
 
   sync(): Promise<boolean> {
-    return this.#network("sync", () => this.api.gitSync());
+    return this.#network("sync", () => this.#syncUpstream());
   }
 
   async loadBranches(): Promise<void> {
@@ -396,9 +400,33 @@ export class GitStore {
     await this.#reloadHistory();
   }
 
+  async #pullUpstream(skipWithoutUpstream = false): Promise<NetworkOutcome> {
+    const fetched = await this.api.gitFetchUpstream();
+    if (!fetched.ok) return fetched;
+    await this.refresh();
+    const { state } = this.#snapshot;
+    if (skipWithoutUpstream && state?.kind === "repo" && state.status.upstream === null) {
+      return { ok: true };
+    }
+    const locked = await this.editors.runLocked(async () =>
+      this.#disposed ? null : this.api.gitMerge(),
+    );
+    if (locked === null) return { ok: false, message: "Save your changes, then pull again." };
+    if (locked.value === null) return { ok: false, message: null };
+    return locked.value.kind === "done"
+      ? { ok: true }
+      : { ok: false, message: locked.value.message };
+  }
+
+  async #syncUpstream(): Promise<NetworkOutcome> {
+    const pulled = await this.#pullUpstream(true);
+    if (!pulled.ok) return pulled;
+    return this.#disposed ? { ok: false, message: null } : this.api.gitPush();
+  }
+
   async #network(
     operation: GitSyncOperation,
-    action: () => Promise<GitActionResult>,
+    action: () => Promise<NetworkOutcome>,
   ): Promise<boolean> {
     if (this.#snapshot.syncing !== null) return false;
     this.#set({ syncing: operation, error: null });

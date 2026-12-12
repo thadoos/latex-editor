@@ -495,11 +495,10 @@ export function registerIpc({
 
   handle(IpcChannel.gitFetch, () => requireGit().fetch());
 
-  handle(IpcChannel.gitPull, () => requireGit().pull());
+  handle(IpcChannel.gitFetchUpstream, () => requireGit().fetchUpstream());
+  handle(IpcChannel.gitMerge, () => requireGit().merge());
 
   handle(IpcChannel.gitPush, () => requireGit().push());
-
-  handle(IpcChannel.gitSync, () => requireGit().sync());
 
   handle(IpcChannel.gitSwitchBranch, (_event, name) =>
     requireGit().switchBranch(requireString(name, "name")),

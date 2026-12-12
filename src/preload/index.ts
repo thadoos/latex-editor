@@ -7,6 +7,7 @@ import type {
   GitCommitFile,
   GitDiffSides,
   GitLineChange,
+  GitMergeResult,
   GitRemote,
   GitState,
 } from "../shared/git";
@@ -169,9 +170,10 @@ const api: LatexAppApi = {
   gitDiffSides: (target) =>
     ipcRenderer.invoke(IpcChannel.gitDiffSides, target) as Promise<GitDiffSides>,
   gitFetch: () => ipcRenderer.invoke(IpcChannel.gitFetch) as Promise<GitActionResult>,
-  gitPull: () => ipcRenderer.invoke(IpcChannel.gitPull) as Promise<GitActionResult>,
+  gitFetchUpstream: () =>
+    ipcRenderer.invoke(IpcChannel.gitFetchUpstream) as Promise<GitActionResult>,
+  gitMerge: () => ipcRenderer.invoke(IpcChannel.gitMerge) as Promise<GitMergeResult>,
   gitPush: () => ipcRenderer.invoke(IpcChannel.gitPush) as Promise<GitActionResult>,
-  gitSync: () => ipcRenderer.invoke(IpcChannel.gitSync) as Promise<GitActionResult>,
   gitSwitchBranch: (name) =>
     ipcRenderer.invoke(IpcChannel.gitSwitchBranch, name) as Promise<GitActionResult>,
   gitCreateBranch: (name) =>
