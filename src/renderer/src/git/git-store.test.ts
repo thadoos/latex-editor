@@ -53,6 +53,7 @@ function makeApi(overrides: Partial<GitApi> = {}) {
     gitFinishMerge: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitAbortMerge: vi.fn(() => Promise.resolve({ ok: true, message: null, backedUp: true })),
     gitShowBackup: vi.fn(() => Promise.resolve()),
+    gitResolveConflict: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitLog: vi.fn(() => Promise.resolve([])),
     gitCommitFiles: vi.fn(() => Promise.resolve([])),
     gitFetch: vi.fn(() => Promise.resolve({ ok: true as const })),
@@ -443,5 +444,22 @@ describe("GitStore merge", () => {
     const store = new GitStore(api, { ...EDITORS, runLocked: () => Promise.resolve(null) });
     expect(await store.abortMerge()).toBe(false);
     expect(api.gitAbortMerge).not.toHaveBeenCalled();
+  });
+});
+
+describe("GitStore resolve conflict", () => {
+  it("resolves with the editors locked", async () => {
+    const api = makeApi().api;
+    const runLocked = vi.fn();
+    const store = new GitStore(api, {
+      ...EDITORS,
+      runLocked: async (task) => {
+        runLocked();
+        return { value: await task() };
+      },
+    });
+    expect(await store.resolveConflict("a.tex", "theirs")).toBe(true);
+    expect(runLocked).toHaveBeenCalledOnce();
+    expect(api.gitResolveConflict).toHaveBeenCalledWith("a.tex", "theirs");
   });
 });

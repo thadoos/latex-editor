@@ -150,6 +150,9 @@ export function SourceControlView() {
                   change={change}
                   staged={false}
                   onStage={change.conflict?.resolution === "markers" ? stage : undefined}
+                  onResolve={
+                    merging ? (path, choice) => void git.resolveConflict(path, choice) : undefined
+                  }
                 />
               ))}
             </ChangeSection>

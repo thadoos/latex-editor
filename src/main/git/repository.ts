@@ -1,6 +1,6 @@
 import { lstat, readFile, readlink, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
-import { DEFAULT_MARKER_SIZE, hasConflictMarkers } from "../../shared/conflicts";
+import { conflictChoices, DEFAULT_MARKER_SIZE, hasConflictMarkers } from "../../shared/conflicts";
 import type {
   GitActionResult,
   GitBranches,
@@ -8,6 +8,7 @@ import type {
   GitCommit,
   GitCommitFile,
   GitConflict,
+  GitConflictChoice,
   GitConflictResolution,
   GitDiffSides,
   GitDiffTarget,
@@ -236,6 +237,10 @@ export class GitRepository {
 
   abortMerge(): Promise<GitAbortOutcome> {
     return this.#enqueue(() => this.#abortMerge());
+  }
+
+  resolveConflict(path: string, choice: GitConflictChoice): Promise<GitActionResult> {
+    return this.#enqueue(() => this.#resolveConflict(path, choice));
   }
 
   log(request: GitLogRequest): Promise<GitCommit[]> {
@@ -966,6 +971,45 @@ export class GitRepository {
     if (edited.length === 0) return;
     const restored = await this.#git(["restore", "--worktree", "--", ...edited], { cwd: top });
     if (restored.exitCode !== 0) throw new Error(outputText(restored) || "Git command failed");
+  }
+
+  async #resolveConflict(path: string, choice: GitConflictChoice): Promise<GitActionResult> {
+    try {
+      assertProjectPath(this.#root, path);
+      if (!(await this.#isMerging())) return { ok: false, message: NOT_MERGING_MESSAGE };
+      const top = await this.#top();
+      const target = `${await this.#prefix()}${path}`;
+      const record = (await this.#unmerged([path])).find((entry) => entry.path === target);
+      if (record === undefined) return { ok: false, message: `${path} is not conflicted.` };
+      const attributes = await this.#attributes(top, [target]);
+      const mergeAttribute =
+        attributes === null ? null : (attributes.get(target)?.get("merge") ?? "unspecified");
+      if ((await this.#resolution(top, record, mergeAttribute)) === "terminal") {
+        return { ok: false, message: `Resolve ${path} in a terminal.` };
+      }
+      if (!conflictChoices(record.code).includes(choice)) {
+        return { ok: false, message: `That choice isn't available for ${path}.` };
+      }
+      const refused = await this.#backUpWorkingCopy(top, target);
+      if (refused !== null) return { ok: false, message: refused };
+      if (choice === "delete") return await this.#action(["rm", "-f", "-q", "--", path]);
+      const checkedOut = await this.#action(["checkout", `--${choice}`, "--", path]);
+      return checkedOut.ok ? await this.#action(["add", "--", path]) : checkedOut;
+    } catch (error) {
+      return isMissingGit(error) ? { ok: false, message: "Git is not installed" } : failure(error);
+    }
+  }
+
+  async #backUpWorkingCopy(top: string, path: string): Promise<string | null> {
+    try {
+      const data = await this.#backupBytes(top, path);
+      if (data === null) return null;
+      if (this.#backupRoot === null) throw new Error("No backup folder is configured.");
+      await createBackup(this.#backupRoot, "resolve", [{ path, area: "files", data }]);
+      return null;
+    } catch (error) {
+      return `${BACKUP_FAILED_MESSAGE} ${messageOf(error)}`;
+    }
   }
 
   async #log(request: GitLogRequest): Promise<GitCommit[]> {

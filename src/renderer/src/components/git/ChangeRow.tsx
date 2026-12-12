@@ -1,9 +1,17 @@
-import { useState } from "react";
-import { encodeDiffKey, type GitChange } from "../../../../shared/git";
+import { useRef, useState } from "react";
+import { needsWholeFileChoice } from "../../../../shared/conflicts";
+import {
+  encodeDiffKey,
+  type GitChange,
+  type GitConflict,
+  type GitConflictChoice,
+} from "../../../../shared/git";
 import { isOpenable } from "../../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../../workspace/workspace-context";
 import { FileIcon } from "../FileIcon";
 import { splitPath, statusLabel, statusLetter } from "./change-format";
+import { ConflictChoices } from "./ConflictChoices";
+import { FloatingMenu } from "./FloatingMenu";
 import { GitIcon, type GitIconName } from "./GitIcons";
 
 interface RowButtonProps {
@@ -30,15 +38,76 @@ function RowButton({ label, icon, danger = false, onClick }: RowButtonProps) {
   );
 }
 
+interface ResolveMenuProps {
+  readonly conflict: GitConflict;
+  readonly onChoose: (choice: GitConflictChoice) => void;
+}
+
+function ResolveMenu({ conflict, onChoose }: ResolveMenuProps) {
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    setOpen(false);
+  };
+
+  return (
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        className="tree__action"
+        aria-label="Resolve"
+        title="Resolve"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen(!open);
+        }}
+      >
+        <GitIcon name="check" />
+      </button>
+      {open && (
+        <FloatingMenu
+          anchorRef={anchorRef}
+          align="end"
+          width={190}
+          label="Resolve conflict"
+          role="menu"
+          onClose={close}
+        >
+          <ConflictChoices
+            conflict={conflict}
+            className="menu__item scm-menu-item"
+            role="menuitem"
+            onChoose={(choice) => {
+              close();
+              onChoose(choice);
+            }}
+          />
+        </FloatingMenu>
+      )}
+    </>
+  );
+}
+
 interface ChangeRowProps {
   readonly change: GitChange;
   readonly staged: boolean;
   readonly onStage?: ((path: string) => void) | undefined;
   readonly onUnstage?: ((path: string) => void) | undefined;
   readonly onDiscard?: ((path: string) => void) | undefined;
+  readonly onResolve?: ((path: string, choice: GitConflictChoice) => void) | undefined;
 }
 
-export function ChangeRow({ change, staged, onStage, onUnstage, onDiscard }: ChangeRowProps) {
+export function ChangeRow({
+  change,
+  staged,
+  onStage,
+  onUnstage,
+  onDiscard,
+  onResolve,
+}: ChangeRowProps) {
   const workspace = useWorkspace();
   const { activePath } = useWorkspaceSnapshot();
   const [confirming, setConfirming] = useState(false);
@@ -56,7 +125,12 @@ export function ChangeRow({ change, staged, onStage, onUnstage, onDiscard }: Cha
   const tooltip = [
     change.originalPath === null ? change.path : `${change.originalPath} → ${change.path}`,
     statusLabel(change.kind),
+    ...(change.conflict?.resolution === "terminal" ? ["Resolve in a terminal"] : []),
   ].join("\n");
+  const wholeFile =
+    change.conflict !== undefined && needsWholeFileChoice(change.path, change.conflict)
+      ? change.conflict
+      : null;
 
   return (
     <li
@@ -140,6 +214,14 @@ export function ChangeRow({ change, staged, onStage, onUnstage, onDiscard }: Cha
                 icon="minus"
                 onClick={() => {
                   onUnstage(change.path);
+                }}
+              />
+            )}
+            {wholeFile !== null && onResolve !== undefined && (
+              <ResolveMenu
+                conflict={wholeFile}
+                onChoose={(choice) => {
+                  onResolve(change.path, choice);
                 }}
               />
             )}

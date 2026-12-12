@@ -1,3 +1,6 @@
+import { isEditable } from "./file-types";
+import type { GitConflict, GitConflictChoice, GitConflictCode } from "./git";
+
 export const DEFAULT_MARKER_SIZE = 7;
 
 export interface TextRange {
@@ -96,4 +99,23 @@ export function resolveBlock(
   const theirs = text.slice(block.theirs.from, block.theirs.to);
   const insert = { ours, theirs, both: ours + theirs }[choice];
   return { from: block.from, to: block.to, insert };
+}
+
+const WHOLE_FILE_CHOICES: Record<GitConflictCode, readonly GitConflictChoice[]> = {
+  UU: ["ours", "theirs"],
+  AA: ["ours", "theirs"],
+  UD: ["ours", "delete"],
+  AU: ["ours", "delete"],
+  DU: ["theirs", "delete"],
+  UA: ["theirs", "delete"],
+  DD: ["delete"],
+};
+
+export function conflictChoices(code: GitConflictCode): readonly GitConflictChoice[] {
+  return WHOLE_FILE_CHOICES[code];
+}
+
+export function needsWholeFileChoice(path: string, conflict: GitConflict): boolean {
+  if (conflict.resolution === "terminal") return false;
+  return conflict.resolution === "choose" || !isEditable(path);
 }

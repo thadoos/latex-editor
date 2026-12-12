@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  conflictChoices,
+  needsWholeFileChoice,
   type BlockChoice,
   type ConflictBlock,
   DEFAULT_MARKER_SIZE,
@@ -136,5 +138,25 @@ describe("oversized marker size", () => {
   it("matches nothing instead of throwing", () => {
     expect(hasConflictMarkers(two, 2147483647)).toBe(false);
     expect(parseConflicts(two, 2147483647)).toEqual([]);
+  });
+});
+
+describe("whole-file choices", () => {
+  it("offers only the sides that exist", () => {
+    expect(conflictChoices("UU")).toEqual(["ours", "theirs"]);
+    expect(conflictChoices("AA")).toEqual(["ours", "theirs"]);
+    expect(conflictChoices("UD")).toEqual(["ours", "delete"]);
+    expect(conflictChoices("AU")).toEqual(["ours", "delete"]);
+    expect(conflictChoices("DU")).toEqual(["theirs", "delete"]);
+    expect(conflictChoices("UA")).toEqual(["theirs", "delete"]);
+    expect(conflictChoices("DD")).toEqual(["delete"]);
+  });
+
+  it("is needed for unmergeable files and text the editor cannot open", () => {
+    const markers = { code: "UU", resolution: "markers", markerSize: 7 } as const;
+    expect(needsWholeFileChoice("a.tex", markers)).toBe(false);
+    expect(needsWholeFileChoice("a.pdf", markers)).toBe(true);
+    expect(needsWholeFileChoice("a.tex", { ...markers, resolution: "choose" })).toBe(true);
+    expect(needsWholeFileChoice("a.pdf", { ...markers, resolution: "terminal" })).toBe(false);
   });
 });

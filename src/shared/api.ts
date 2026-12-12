@@ -1,6 +1,7 @@
 import type {
   GitAbortResult,
   GitActionResult,
+  GitConflictChoice,
   GitBranches,
   GitCommit,
   GitCommitFile,
@@ -279,6 +280,7 @@ export interface LatexAppApi {
   gitFinishMerge(): Promise<GitActionResult>;
   gitAbortMerge(): Promise<GitAbortResult>;
   gitShowBackup(): Promise<void>;
+  gitResolveConflict(path: string, choice: GitConflictChoice): Promise<GitActionResult>;
   gitLog(request: GitLogRequest): Promise<readonly GitCommit[]>;
   gitCommitFiles(hash: string): Promise<readonly GitCommitFile[]>;
   gitDiffSides(target: GitDiffTarget): Promise<GitDiffSides>;
@@ -367,6 +369,7 @@ export const IpcChannel = {
   gitFinishMerge: "git:finish-merge",
   gitAbortMerge: "git:abort-merge",
   gitShowBackup: "git:show-backup",
+  gitResolveConflict: "git:resolve-conflict",
   gitLog: "git:log",
   gitCommitFiles: "git:commit-files",
   gitDiffSides: "git:diff-sides",

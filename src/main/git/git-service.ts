@@ -3,6 +3,7 @@ import type {
   GitBranches,
   GitCommit,
   GitCommitFile,
+  GitConflictChoice,
   GitDiffSides,
   GitDiffTarget,
   GitLineChange,
@@ -88,6 +89,10 @@ export class GitService {
     } finally {
       this.refresh();
     }
+  }
+
+  resolveConflict(path: string, choice: GitConflictChoice): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.resolveConflict(path, choice));
   }
 
   log(request: GitLogRequest): Promise<GitCommit[]> {

@@ -12,7 +12,7 @@ import {
   type WebContents,
 } from "electron";
 import { IpcChannel, type ProjectInfo } from "../shared/api";
-import { parseDiffTarget, type GitLogRequest } from "../shared/git";
+import { parseDiffTarget, type GitConflictChoice, type GitLogRequest } from "../shared/git";
 import { addBibEntry, resolveBibEntry } from "./bib/bib-add";
 import type { GitService } from "./git/git-service";
 import { openGit, type GitHandle } from "./git/open-git";
@@ -49,6 +49,11 @@ function requireNonNegativeInteger(value: unknown, name: string): number {
     throw new TypeError(`${name} must be a non-negative integer`);
   }
   return number;
+}
+
+function requireConflictChoice(value: unknown): GitConflictChoice {
+  if (value === "ours" || value === "theirs" || value === "delete") return value;
+  throw new TypeError("Invalid conflict choice");
 }
 
 function requireLogRequest(value: unknown): GitLogRequest {
@@ -469,6 +474,10 @@ export function registerIpc({
   handle(IpcChannel.gitShowBackup, async () => {
     if (lastBackup !== null) await shell.openPath(lastBackup);
   });
+
+  handle(IpcChannel.gitResolveConflict, (_event, path, choice) =>
+    requireGit().resolveConflict(requireString(path, "path"), requireConflictChoice(choice)),
+  );
 
   handle(IpcChannel.gitLog, (_event, request) => requireGit().log(requireLogRequest(request)));
 

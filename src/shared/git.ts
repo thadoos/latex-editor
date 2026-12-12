@@ -97,6 +97,8 @@ export interface GitLogRequest {
   readonly path: string | null;
 }
 
+export type GitConflictChoice = "ours" | "theirs" | "delete";
+
 export interface GitAbortResult {
   readonly ok: boolean;
   readonly message: string | null;

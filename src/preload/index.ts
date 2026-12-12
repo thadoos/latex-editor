@@ -161,6 +161,8 @@ const api: LatexAppApi = {
   gitFinishMerge: () => ipcRenderer.invoke(IpcChannel.gitFinishMerge) as Promise<GitActionResult>,
   gitAbortMerge: () => ipcRenderer.invoke(IpcChannel.gitAbortMerge) as Promise<GitAbortResult>,
   gitShowBackup: () => ipcRenderer.invoke(IpcChannel.gitShowBackup) as Promise<void>,
+  gitResolveConflict: (path, choice) =>
+    ipcRenderer.invoke(IpcChannel.gitResolveConflict, path, choice) as Promise<GitActionResult>,
   gitLog: (request) => ipcRenderer.invoke(IpcChannel.gitLog, request) as Promise<GitCommit[]>,
   gitCommitFiles: (hash) =>
     ipcRenderer.invoke(IpcChannel.gitCommitFiles, hash) as Promise<GitCommitFile[]>,

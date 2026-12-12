@@ -565,3 +565,122 @@ describe("GitRepository abort merge", () => {
     expect(existsSync(join(root, ".git", "MERGE_HEAD"))).toBe(true);
   });
 });
+
+const CHOICE_CASES = [
+  ["both.tex", "ours"],
+  ["both.tex", "theirs"],
+  ["add.tex", "ours"],
+  ["add.tex", "theirs"],
+  ["gone-there.tex", "ours"],
+  ["gone-there.tex", "delete"],
+  ["gone-here.tex", "theirs"],
+  ["gone-here.tex", "delete"],
+  ["ren.tex", "delete"],
+  ["ren-ours.tex", "ours"],
+  ["ren-ours.tex", "delete"],
+  ["ren-theirs.tex", "theirs"],
+  ["ren-theirs.tex", "delete"],
+  ["img.bin", "ours"],
+  ["img.bin", "theirs"],
+] as const;
+
+function stageBytes(root: string, stage: number, path: string): Buffer {
+  return execFileSync("git", ["cat-file", "blob", `:${String(stage)}:${path}`], { cwd: root });
+}
+
+describe("GitRepository resolve conflict", () => {
+  it.each(CHOICE_CASES)("resolves %s with %s", async (path, choice) => {
+    const root = await mergeEveryKind();
+    const expected = choice === "delete" ? null : stageBytes(root, choice === "ours" ? 2 : 3, path);
+    const { repo } = await openWithBackups(root);
+    expect(await repo.resolveConflict(path, choice)).toEqual({ ok: true });
+    expect(git(root, "ls-files", "-u", "--", path)).toBe("");
+    if (expected === null) {
+      expect(existsSync(join(root, path))).toBe(false);
+      expect(git(root, "ls-files", "--", path)).toBe("");
+    } else {
+      expect(await readFile(join(root, path))).toEqual(expected);
+      expect(execFileSync("git", ["cat-file", "blob", `:0:${path}`], { cwd: root })).toEqual(
+        expected,
+      );
+    }
+  });
+
+  it("resolves rename entries one by one and finishes the merge", async () => {
+    const root = await mergeEveryKind();
+    const { repo } = await openWithBackups(root);
+    for (const [path, choice] of [
+      ["both.tex", "ours"],
+      ["add.tex", "theirs"],
+      ["gone-there.tex", "ours"],
+      ["gone-here.tex", "theirs"],
+      ["ren.tex", "delete"],
+      ["ren-ours.tex", "ours"],
+      ["ren-theirs.tex", "delete"],
+      ["img.bin", "theirs"],
+    ] as const) {
+      expect(await repo.resolveConflict(path, choice)).toEqual({ ok: true });
+    }
+    expect(await repo.finishMerge()).toEqual({ ok: true });
+  });
+
+  it("backs up a hand merged copy before overwriting it", async () => {
+    const root = await mergeEveryKind();
+    await writeFile(join(root, "both.tex"), "by hand\n");
+    const { repo, backupRoot } = await openWithBackups(root);
+    expect(await repo.resolveConflict("both.tex", "theirs")).toEqual({ ok: true });
+    const [folder = ""] = await readdir(backupRoot);
+    expect((await backupFiles(join(backupRoot, folder)))["files/both.tex"]).toBe("by hand\n");
+  });
+
+  it("does nothing when the backup fails", async () => {
+    const root = await mergeEveryKind();
+    const file = join(await makeProject({ blocked: "x" }), "blocked");
+    const before = await snapshot(root);
+    const repo = await GitRepository.open(root, { backupRoot: file });
+    const result = await repo.resolveConflict("both.tex", "theirs");
+    expect(result.ok).toBe(false);
+    expect(await snapshot(root)).toEqual(before);
+  });
+
+  it("refuses a choice that is not offered", async () => {
+    const root = await mergeEveryKind();
+    await expectRefused(
+      root,
+      (repo) => repo.resolveConflict("gone-there.tex", "theirs"),
+      "That choice isn't available for gone-there.tex.",
+    );
+  });
+
+  it("refuses a path that is not conflicted", async () => {
+    const root = await mergeOneConflict();
+    await expectRefused(
+      root,
+      (repo) => repo.resolveConflict("clean.tex", "ours"),
+      "clean.tex is not conflicted.",
+    );
+  });
+
+  it("refuses without a merge", async () => {
+    const root = await popConflict();
+    await expectRefused(
+      root,
+      (repo) => repo.resolveConflict("a.tex", "theirs"),
+      "No merge is in progress.",
+    );
+  });
+
+  it("handles spaces and non-ASCII names", async () => {
+    const name = "my chapitre é.tex";
+    const root = await makeMergeRepo(
+      { [name]: "base\n" },
+      { [name]: "ours\n" },
+      { [name]: "theirs\n" },
+    );
+    startMerge(root);
+    expect((await conflictsOf(root))[name]?.resolution).toBe("markers");
+    const { repo } = await openWithBackups(root);
+    expect(await repo.resolveConflict(name, "theirs")).toEqual({ ok: true });
+    expect(await readFile(join(root, name), "utf8")).toBe("theirs\n");
+  });
+});

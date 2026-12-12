@@ -4,6 +4,7 @@ import type {
   GitBranches,
   GitCommit,
   GitCommitFile,
+  GitConflictChoice,
   GitRemote,
   GitState,
 } from "../../../shared/git";
@@ -21,6 +22,7 @@ export type GitApi = Pick<
   | "gitFinishMerge"
   | "gitAbortMerge"
   | "gitShowBackup"
+  | "gitResolveConflict"
   | "gitLog"
   | "gitCommitFiles"
   | "gitFetch"
@@ -209,6 +211,13 @@ export class GitStore {
     await this.#reloadHistory();
     this.#set({ busy: false });
     return ok;
+  }
+
+  resolveConflict(path: string, choice: GitConflictChoice): Promise<boolean> {
+    return this.#act(async () => {
+      const outcome = await this.editors.runLocked(() => this.api.gitResolveConflict(path, choice));
+      return outcome?.value ?? { ok: false, message: "Resolve save conflicts first" };
+    });
   }
 
   showBackup(): Promise<void> {
