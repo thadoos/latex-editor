@@ -8,6 +8,7 @@ export interface RunGitOptions {
   readonly readOnly?: boolean;
   readonly timeoutMs?: number;
   readonly network?: boolean;
+  readonly lazyFetch?: boolean;
 }
 
 export interface RunGitResult {
@@ -66,10 +67,11 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
       ),
       GIT_TERMINAL_PROMPT: "0",
       LC_ALL: "C",
+      GIT_ALLOW_PROTOCOL: ALLOWED_PROTOCOLS,
     };
     if (options.readOnly === true) env.GIT_OPTIONAL_LOCKS = "0";
     const network = options.network === true;
-    if (network) env.GIT_ALLOW_PROTOCOL = ALLOWED_PROTOCOLS;
+    if (!network && options.lazyFetch !== true) env.GIT_NO_LAZY_FETCH = "1";
     let timedOut = false;
     let child: ChildProcessByStdio<Writable, Readable, Readable>;
     try {

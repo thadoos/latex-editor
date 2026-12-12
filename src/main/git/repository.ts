@@ -350,13 +350,20 @@ export class GitRepository {
 
   #git(
     args: readonly string[],
-    options: { cwd?: string; input?: string; readOnly?: boolean; network?: boolean } = {},
+    options: {
+      cwd?: string;
+      input?: string;
+      readOnly?: boolean;
+      network?: boolean;
+      lazyFetch?: boolean;
+    } = {},
   ) {
     return runGit({
       cwd: options.cwd ?? this.#root,
       args: ["--literal-pathspecs", ...args],
       readOnly: options.readOnly ?? false,
       network: options.network ?? false,
+      lazyFetch: options.lazyFetch ?? false,
       ...(options.input === undefined ? {} : { input: options.input }),
     });
   }
@@ -517,7 +524,7 @@ export class GitRepository {
       const blocked =
         (await this.#blockedByLocalCommand()) ?? (await this.#blockedByMergeSetting());
       if (blocked !== null) return failed(blocked);
-      const result = await this.#git(MERGE_ARGS);
+      const result = await this.#git(MERGE_ARGS, { lazyFetch: true });
       if (result.exitCode === 0) return { kind: "done" };
       if (result.timedOut && !(await this.#isMerging())) return failed(MERGE_TIMEOUT_MESSAGE);
       if (!(await this.#isMerging())) return failed(mapMergeError(result.stderr));
