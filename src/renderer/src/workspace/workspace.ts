@@ -1,5 +1,11 @@
 import { setDiagnostics } from "@codemirror/lint";
-import { EditorSelection, type EditorState, type TransactionSpec } from "@codemirror/state";
+import {
+  EditorSelection,
+  type EditorState,
+  type SelectionRange,
+  type Text,
+  type TransactionSpec,
+} from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type {
   AddBibEntryRequest,
@@ -19,6 +25,10 @@ import type {
   TextSearchResults,
 } from "../../../shared/api";
 import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
+
+function lineStart(doc: Text, line: number): SelectionRange {
+  return EditorSelection.cursor(doc.line(Math.min(Math.max(line, 1), doc.lines)).from);
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -60,6 +70,7 @@ import {
 } from "./tabs";
 import { retainTabs, startSwitcher, stepSwitcher, type TabSwitcher } from "./tab-switcher";
 import { usesTextEditor } from "./tab-labels";
+import { locateWord, type PdfTextHint } from "../sync/locate-word";
 import { zoomedFontSize, type ZoomAction } from "../../../shared/zoom";
 
 export const AUTOSAVE_DELAY_MS = 1000;
@@ -643,16 +654,23 @@ export class Workspace {
     line: number | null,
     syncEvent: EditorSyncEvent = "jump",
   ): Promise<void> {
+    await this.#reveal(path, (doc) => lineStart(doc, line ?? 1), syncEvent);
+  }
+
+  async #reveal(
+    path: string,
+    select: (doc: Text) => SelectionRange,
+    syncEvent: EditorSyncEvent,
+  ): Promise<void> {
     await this.openFile(path);
     const view = this.#view;
     if (view === null || this.#snapshot.activePath !== path) {
       return;
     }
-    const doc = view.state.doc;
-    const target = doc.line(Math.min(Math.max(line ?? 1, 1), doc.lines));
+    const selection = select(view.state.doc);
     view.dispatch({
-      selection: EditorSelection.cursor(target.from),
-      effects: EditorView.scrollIntoView(target.from, { y: "center" }),
+      selection,
+      effects: EditorView.scrollIntoView(selection.from, { y: "center" }),
     });
     this.#emitEditorSync(syncEvent);
     view.focus();
@@ -741,11 +759,18 @@ export class Workspace {
     }
   }
 
-  async syncToSource(page: number, x: number, y: number): Promise<void> {
+  async syncToSource(page: number, x: number, y: number, hint: PdfTextHint | null): Promise<void> {
     const location = await this.api.syncToSource(page, x, y).catch(() => null);
-    if (location !== null) {
-      await this.revealLine(location.file, location.line, "quiet");
+    if (location === null) {
+      return;
     }
+    const select = (doc: Text) => {
+      const word = hint === null ? null : locateWord(doc, location.line, hint);
+      return word === null
+        ? lineStart(doc, location.line)
+        : EditorSelection.range(word.from, word.to);
+    };
+    await this.#reveal(location.file, select, "quiet");
   }
 
   insertText(text: string): void {

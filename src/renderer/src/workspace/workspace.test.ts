@@ -640,9 +640,32 @@ describe("Workspace scroll sync events", () => {
     expect(events.at(-1)).toBe("jump");
 
     events.length = 0;
-    await workspace.syncToSource(1, 0, 0);
+    await workspace.syncToSource(1, 0, 0, null);
     expect(events).toContain("quiet");
     expect(events).not.toContain("jump");
+  });
+});
+
+describe("Workspace jump from the PDF", () => {
+  const selected = (view: { state: EditorState }) => {
+    const { from, to } = view.state.selection.main;
+    return [from, to];
+  };
+
+  it("selects the clicked word", async () => {
+    const { workspace, view } = await openWorkspace();
+
+    await workspace.syncToSource(1, 0, 0, { before: "o", after: "ne" });
+
+    expect(selected(view)).toEqual([0, 3]);
+  });
+
+  it("puts the cursor at the line start when the word is not in the source", async () => {
+    const { workspace, view } = await openWorkspace();
+
+    await workspace.syncToSource(1, 0, 0, { before: "", after: "missing" });
+
+    expect(selected(view)).toEqual([0, 0]);
   });
 });
 

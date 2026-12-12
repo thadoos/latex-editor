@@ -16,6 +16,8 @@ import type { SyncTexBox } from "../../../shared/api";
 import type { ZoomAction } from "../../../shared/zoom";
 import { MAX_ZOOM_PERCENT, MIN_ZOOM_PERCENT, clampZoomPercent } from "./zoom-percent";
 import { NO_MATCHES, type FindCount } from "../find/find-count";
+import type { PdfTextHint } from "../sync/locate-word";
+import { textHintAt } from "./text-hint";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -109,7 +111,12 @@ const FIND_PENDING = 3;
 
 export type PreviewSyncEvent = "scroll" | "quiet";
 
-export type InverseSearchHandler = (page: number, x: number, y: number) => void;
+export type InverseSearchHandler = (
+  page: number,
+  x: number,
+  y: number,
+  hint: PdfTextHint | null,
+) => void;
 
 function createLayer(host: HTMLElement): Layer {
   const container = document.createElement("div");
@@ -622,7 +629,8 @@ export class PdfPreview {
       event.clientY - rect.top - pageElement.clientTop,
     );
     const [x0, , , y1] = pageView.viewport.viewBox;
-    this.onInverseSearch(pageNumber, pdfX - x0, y1 - pdfY);
+    const hint = target === null ? null : textHintAt(target, event.clientX, event.clientY);
+    this.onInverseSearch(pageNumber, pdfX - x0, y1 - pdfY, hint);
   }
 
   #reportView(): void {

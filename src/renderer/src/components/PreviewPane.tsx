@@ -29,8 +29,8 @@ export function PreviewPane() {
     const preview = new PdfPreview(
       host,
       setView,
-      (page, x, y) => {
-        void workspace.syncToSource(page, x, y);
+      (page, x, y, hint) => {
+        void workspace.syncToSource(page, x, y, hint);
       },
       setFindCount,
     );
