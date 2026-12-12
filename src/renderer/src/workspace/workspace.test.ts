@@ -1070,6 +1070,87 @@ describe("Workspace merge conflicts", () => {
     expect(editor.requestCompile).toHaveBeenCalledTimes(1);
   });
 
+  function holdGitState(editor: Awaited<ReturnType<typeof openWorkspace>>) {
+    const loads: ((state: GitState) => void)[] = [];
+    editor.api.gitState.mockImplementation(
+      () =>
+        new Promise<GitState>((resolve) => {
+          loads.push(resolve);
+        }),
+    );
+    editor.api.gitState.mockClear();
+    return {
+      answer: async (index: number, conflicts: readonly string[]) => {
+        loads[index]?.(repoState(conflicts));
+        await settle();
+      },
+    };
+  }
+
+  it("auto compiles without waiting for a queued status load", async () => {
+    const editor = await openWorkspace();
+    await settle();
+    holdGitState(editor);
+    editor.notifyGitChanged();
+    editor.requestCompile.mockClear();
+
+    editor.type("x");
+    await editor.autosave();
+
+    expect(editor.requestCompile).toHaveBeenCalledTimes(1);
+  });
+
+  it("gates on the last known status while a load is queued", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH] });
+    await settle();
+    holdGitState(editor);
+    editor.notifyGitChanged();
+
+    editor.type("x");
+    await editor.autosave();
+
+    expect(editor.requestCompile).not.toHaveBeenCalled();
+  });
+
+  it("collapses a burst of changes into one running and one pending load", async () => {
+    const editor = await openWorkspace();
+    await settle();
+    const held = holdGitState(editor);
+
+    for (let change = 0; change < 5; change += 1) {
+      editor.notifyGitChanged();
+    }
+    await settle();
+    expect(editor.api.gitState).toHaveBeenCalledTimes(1);
+
+    await held.answer(0, []);
+    expect(editor.api.gitState).toHaveBeenCalledTimes(2);
+
+    await held.answer(1, [PATH]);
+    expect(editor.api.gitState).toHaveBeenCalledTimes(2);
+    expect(editor.workspace.getSnapshot().unresolved).toBe(1);
+  });
+
+  it("ignores a load that finishes after switching projects", async () => {
+    const editor = await openWorkspace();
+    await settle();
+    const held = holdGitState(editor);
+    editor.notifyGitChanged();
+    editor.api.openProject = () => Promise.resolve({ ...PROJECT, root: "/other" });
+    editor.requestCompile.mockClear();
+
+    await editor.workspace.openProject("/other");
+    await held.answer(0, [PATH]);
+
+    expect(editor.workspace.getSnapshot().unresolved).toBe(0);
+    expect(editor.requestCompile).not.toHaveBeenCalled();
+    expect(editor.api.gitState).toHaveBeenCalledTimes(2);
+
+    await held.answer(1, []);
+
+    expect(editor.requestCompile).toHaveBeenCalledTimes(1);
+  });
+
   it("exposes conflicts by path", async () => {
     const editor = await openWorkspace({ conflicts: [PATH] });
     await settle();

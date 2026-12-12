@@ -196,7 +196,10 @@ export class Workspace {
   #compileOnSave = true;
   #gitMarkersRequest = 0;
   #gitRepo = false;
-  #gitStatus: Promise<boolean> = Promise.resolve(false);
+  #gitStatusLoaded = false;
+  #runningGitStatus: Promise<void> | null = null;
+  #pendingGitStatus: Promise<void> | null = null;
+  #latestGitStatus: Promise<void> = Promise.resolve();
 
   constructor(private readonly api: LatexAppApi) {
     this.#saver = new DebouncedSaver(AUTOSAVE_DELAY_MS, (path) => this.#save(path));
@@ -241,7 +244,7 @@ export class Workspace {
       void this.#handleExternalChange(path);
     });
     api.onGitChanged(() => {
-      void this.#handleGitChange();
+      void this.#refreshGitStatus();
       void this.#refreshGitMarkers();
     });
     api.onSourcesChanged(() => {
@@ -417,6 +420,7 @@ export class Workspace {
     this.#states.clear();
     this.#savedText.clear();
     this.#gitRepo = false;
+    this.#gitStatusLoaded = false;
     this.#update({
       project,
       tree: project.tree,
@@ -438,6 +442,7 @@ export class Workspace {
     this.#scheduleIndexRefresh();
     this.api.setActiveFile(null);
     this.#syncView();
+    void this.#refreshGitStatus();
     void this.#requestGatedCompile();
     void this.refreshSettings();
 
@@ -929,45 +934,63 @@ export class Workspace {
 
   async #requestGatedCompile(...options: Parameters<LatexAppApi["requestCompile"]>): Promise<void> {
     const { project } = this.#snapshot;
-    await this.#refreshGitStatus();
+    await this.#firstGitStatus();
     if (this.#snapshot.project === project && this.#snapshot.unresolved === 0) {
       this.api.requestCompile(...options);
     }
   }
 
-  async #handleGitChange(): Promise<void> {
-    if (await this.#refreshGitStatus()) {
-      this.#autoCompile();
+  async #firstGitStatus(): Promise<void> {
+    const { project } = this.#snapshot;
+    while (project !== null && this.#snapshot.project === project && !this.#gitStatusLoaded) {
+      await (this.#runningGitStatus ?? this.#pendingGitStatus ?? this.#refreshGitStatus());
     }
   }
 
-  #refreshGitStatus(): Promise<boolean> {
-    const load = () => this.#loadGitStatus();
-    this.#gitStatus = this.#gitStatus.then(load, load);
-    return this.#gitStatus;
+  #refreshGitStatus(): Promise<void> {
+    if (this.#pendingGitStatus !== null) {
+      return this.#pendingGitStatus;
+    }
+    if (this.#runningGitStatus === null) {
+      this.#latestGitStatus = this.#startGitStatusLoad();
+      return this.#latestGitStatus;
+    }
+    const startPending = () => {
+      this.#pendingGitStatus = null;
+      return this.#startGitStatusLoad();
+    };
+    this.#pendingGitStatus = this.#runningGitStatus.then(startPending, startPending);
+    this.#latestGitStatus = this.#pendingGitStatus;
+    return this.#pendingGitStatus;
   }
 
-  async #loadGitStatus(): Promise<boolean> {
+  #startGitStatusLoad(): Promise<void> {
+    const running = this.#loadGitStatus().finally(() => {
+      this.#runningGitStatus = null;
+    });
+    this.#runningGitStatus = running;
+    return running;
+  }
+
+  async #loadGitStatus(): Promise<void> {
     const { project } = this.#snapshot;
     if (project === null) {
-      return false;
+      return;
     }
-    let state: GitState;
-    try {
-      state = await this.api.gitState();
-    } catch {
-      if (this.#snapshot.project === project) {
-        this.#gitRepo = false;
-      }
-      return false;
-    }
+    const state = await this.api.gitState().catch(() => null);
     if (this.#snapshot.project !== project) {
-      return false;
+      return;
     }
-    this.#gitRepo = state.kind === "repo";
+    this.#gitStatusLoaded = true;
+    this.#gitRepo = state?.kind === "repo";
+    if (state === null) {
+      return;
+    }
     const wasUnresolved = this.#snapshot.unresolved > 0;
     this.#applyGitStatus(state);
-    return wasUnresolved && this.#snapshot.unresolved === 0;
+    if (wasUnresolved && this.#snapshot.unresolved === 0) {
+      this.#autoCompile();
+    }
   }
 
   #applyGitStatus(state: GitState): void {
@@ -1130,7 +1153,7 @@ export class Workspace {
 
   async #loadLineChanges(project: ProjectInfo, path: string): Promise<readonly GitLineChange[]> {
     try {
-      await this.#gitStatus;
+      await this.#latestGitStatus;
       return this.#snapshot.project === project && this.#gitRepo
         ? await this.api.gitLineChanges(path)
         : [];
