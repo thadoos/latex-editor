@@ -1,6 +1,6 @@
-import { readFile, stat } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
-import { DEFAULT_MARKER_SIZE } from "../../shared/conflicts";
+import { DEFAULT_MARKER_SIZE, hasConflictMarkers } from "../../shared/conflicts";
 import type {
   GitActionResult,
   GitBranches,
@@ -16,8 +16,10 @@ import type {
   GitRemote,
   GitState,
 } from "../../shared/git";
+import { decodeText } from "../project/text-files";
 import { mapGitError, type GitNetworkOperation } from "./error-messages";
 import {
+  parseIndexStages,
   parseLineChanges,
   parseLog,
   parseNameStatus,
@@ -63,6 +65,10 @@ const CONFIG_UNVERIFIED_MESSAGE =
 const REPO_CONTROLLED_SCOPES = new Set(["local", "worktree", "command"]);
 const SENSITIVE_KEY_REGEXP = "sshcommand|gitproxy|uploadpack|receivepack|askpass|helper|program";
 const HASH_PATTERN = /^[0-9a-fA-F]{4,64}$/;
+const MISSING_FILE_CODES = new Set(["ENOENT", "ENOTDIR"]);
+const MERGING_MESSAGE = "A merge is in progress. Finish or abort it first.";
+const ATTRIBUTES_UNREADABLE_MESSAGE =
+  "Could not read git attributes to check for conflict markers.";
 const IDENTITY_MARKERS = [
   "Please tell me who you are",
   "unable to auto-detect email",
@@ -95,6 +101,10 @@ function isMissingGit(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
+function isMissingFile(error: unknown): boolean {
+  return error instanceof Error && "code" in error && MISSING_FILE_CODES.has(String(error.code));
+}
+
 function isUnsafeCredentialHelper(key: string, value: string): boolean {
   if (!CREDENTIAL_HELPER_PATTERN.test(key)) return false;
   const trimmed = value.trim();
@@ -117,15 +127,21 @@ function outputLine(result: RunGitResult): string {
   return result.stdout.toString("utf8").replace(/\r?\n$/, "");
 }
 
-function parseAttributes(output: string): Map<string, Map<string, string>> {
+type Attributes = Map<string, Map<string, string>>;
+
+function parseAttributes(output: string): Attributes {
   const fields = output.split("\0");
-  const attributes = new Map<string, Map<string, string>>();
+  const attributes: Attributes = new Map();
   for (let index = 0; index + 2 < fields.length; index += 3) {
     const [path = "", name = "", value = ""] = fields.slice(index, index + 3);
     const values = attributes.get(path) ?? new Map<string, string>();
     attributes.set(path, values.set(name, value));
   }
   return attributes;
+}
+
+function projectPath(prefix: string, path: string): string {
+  return path.startsWith(prefix) ? path.slice(prefix.length) : path;
 }
 
 function markerSizeFrom(value = ""): number {
@@ -158,11 +174,11 @@ export class GitRepository {
   }
 
   stage(paths: readonly string[]): Promise<GitActionResult> {
-    return this.#enqueue(() => this.#pathAction(["add"], paths));
+    return this.#enqueue(() => this.#stage(["add"], paths));
   }
 
   stageAll(): Promise<GitActionResult> {
-    return this.#enqueue(() => this.#pathAction(["add", "-A"], ["."]));
+    return this.#enqueue(() => this.#stage(["add", "-A"], ["."]));
   }
 
   unstage(paths: readonly string[]): Promise<GitActionResult> {
@@ -344,6 +360,7 @@ export class GitRepository {
 
   async #pull(): Promise<GitActionResult> {
     try {
+      if (await this.#isMerging()) return { ok: false, message: MERGING_MESSAGE };
       const refused = this.#syncGuard(await this.#headInfo(), await this.#remoteNames());
       if (refused) return refused;
     } catch (error) {
@@ -377,6 +394,7 @@ export class GitRepository {
     let head: ParsedStatus;
     let remotes: string[];
     try {
+      if (await this.#isMerging()) return { ok: false, message: MERGING_MESSAGE };
       head = await this.#headInfo();
       remotes = await this.#remoteNames();
       const refused = this.#syncGuard(head, remotes);
@@ -424,6 +442,7 @@ export class GitRepository {
 
   async #switchBranch(name: string): Promise<GitActionResult> {
     try {
+      if (await this.#isMerging()) return { ok: false, message: MERGING_MESSAGE };
       const invalid = await this.#branchNameError(name);
       if (invalid !== null) return { ok: false, message: invalid };
       const { local, remote } = await this.#branches();
@@ -438,6 +457,7 @@ export class GitRepository {
 
   async #createBranch(name: string): Promise<GitActionResult> {
     try {
+      if (await this.#isMerging()) return { ok: false, message: MERGING_MESSAGE };
       const invalid = await this.#branchNameError(name);
       if (invalid !== null) return { ok: false, message: invalid };
       return await this.#action(["switch", "-c", name]);
@@ -498,14 +518,117 @@ export class GitRepository {
     return lines === 0 ? [] : [{ kind: "added", startLine: 1, endLine: lines }];
   }
 
-  async #pathAction(args: readonly string[], paths: readonly string[]): Promise<GitActionResult> {
+  async #stage(args: readonly string[], paths: readonly string[]): Promise<GitActionResult> {
     if (paths.length === 0) return { ok: true };
     try {
       this.#assertPaths(paths);
+      const refused = await this.#stageRefusal(paths);
+      if (refused !== null) return { ok: false, message: refused };
     } catch (error) {
-      return failure(error);
+      return isMissingGit(error) ? { ok: false, message: "Git is not installed" } : failure(error);
     }
     return this.#action([...args, "--", ...paths]);
+  }
+
+  async #stageRefusal(paths: readonly string[]): Promise<string | null> {
+    const unmerged = await this.#unmerged(paths);
+    const resolved = await this.#resolved(paths);
+    if (unmerged.length === 0 && resolved.length === 0) return null;
+    const top = await this.#top();
+    const prefix = await this.#prefix();
+    if (unmerged.length > 0) {
+      const attributes = await this.#attributes(
+        top,
+        unmerged.map((record) => record.path),
+      );
+      for (const record of unmerged) {
+        const mergeAttribute =
+          attributes === null ? null : (attributes.get(record.path)?.get("merge") ?? "unspecified");
+        if ((await this.#resolution(top, record, mergeAttribute)) !== "markers") {
+          return `Choose a version of ${projectPath(prefix, record.path)} first.`;
+        }
+      }
+    }
+    const candidates = [...new Set([...unmerged.map((record) => record.path), ...resolved])];
+    const marked = await this.#markedFile(top, candidates, "worktree");
+    return marked === null ? null : `${projectPath(prefix, marked)} still has conflict markers.`;
+  }
+
+  async #conflictedTarget(paths: readonly string[]): Promise<string | null> {
+    const [first] = await this.#unmerged(paths);
+    if (first === undefined) return null;
+    return `${projectPath(await this.#prefix(), first.path)} is conflicted. Resolve it instead.`;
+  }
+
+  async #unmerged(paths: readonly string[]): Promise<UnmergedRecord[]> {
+    return parseIndexStages(await this.#listIndex("-u", paths));
+  }
+
+  async #resolved(paths: readonly string[] | null): Promise<string[]> {
+    return parseIndexStages(await this.#listIndex("--resolve-undo", paths)).map(
+      (record) => record.path,
+    );
+  }
+
+  async #listIndex(
+    mode: "-u" | "--resolve-undo",
+    paths: readonly string[] | null,
+  ): Promise<string> {
+    const args = ["ls-files", "--full-name", "-z", mode, "--", ...(paths ?? [])];
+    const cwd = paths === null ? await this.#top() : this.#root;
+    const result = await this.#git(args, { cwd, readOnly: true });
+    if (result.exitCode !== 0) throw new Error(outputText(result) || "Git command failed");
+    return result.stdout.toString("utf8");
+  }
+
+  async #top(): Promise<string> {
+    const result = await this.#git(["rev-parse", "--show-toplevel"], { readOnly: true });
+    if (result.exitCode !== 0) throw new Error(outputText(result) || "Not a git repository");
+    return outputLine(result);
+  }
+
+  async #attributes(top: string, paths: readonly string[]): Promise<Attributes | null> {
+    const result = await this.#git(
+      ["check-attr", "-z", "--stdin", "merge", "conflict-marker-size"],
+      { cwd: top, input: paths.map((path) => `${path}\0`).join(""), readOnly: true },
+    );
+    return result.exitCode === 0 ? parseAttributes(result.stdout.toString("utf8")) : null;
+  }
+
+  async #markedFile(
+    top: string,
+    paths: readonly string[],
+    source: "worktree" | "index",
+  ): Promise<string | null> {
+    if (paths.length === 0) return null;
+    const attributes = await this.#attributes(top, paths);
+    if (attributes === null) throw new Error(ATTRIBUTES_UNREADABLE_MESSAGE);
+    for (const path of paths) {
+      const data =
+        source === "worktree"
+          ? await this.#workingBytes(top, path)
+          : await this.#indexBytes(top, path);
+      if (data === null || data.includes(0)) continue;
+      const markerSize = markerSizeFrom(attributes.get(path)?.get("conflict-marker-size"));
+      if (hasConflictMarkers(decodeText(data).text, markerSize)) return path;
+    }
+    return null;
+  }
+
+  async #workingBytes(top: string, path: string): Promise<Buffer | null> {
+    const location = join(top, path);
+    try {
+      const info = await lstat(location);
+      return info.isFile() ? await readFile(location) : null;
+    } catch (error) {
+      if (isMissingFile(error)) return null;
+      throw error;
+    }
+  }
+
+  async #indexBytes(top: string, path: string): Promise<Buffer | null> {
+    const result = await this.#git(["cat-file", "blob", `:${path}`], { cwd: top, readOnly: true });
+    return result.exitCode === 0 ? result.stdout : null;
   }
 
   async #hasCommits(): Promise<boolean> {
@@ -576,12 +699,10 @@ export class GitRepository {
   ): Promise<readonly GitChange[]> {
     if (unmerged.length === 0) return changes;
     const records = new Map(unmerged.map((record) => [record.path, record]));
-    const result = await this.#git(
-      ["check-attr", "-z", "--stdin", "merge", "conflict-marker-size"],
-      { cwd: top, input: unmerged.map((record) => `${record.path}\0`).join(""), readOnly: true },
+    const attributes = await this.#attributes(
+      top,
+      unmerged.map((record) => record.path),
     );
-    const attributes =
-      result.exitCode === 0 ? parseAttributes(result.stdout.toString("utf8")) : null;
     const described: GitChange[] = [];
     for (const change of changes) {
       const record =
@@ -624,6 +745,9 @@ export class GitRepository {
     if (paths.length === 0) return { ok: true };
     try {
       this.#assertPaths(paths);
+      if (await this.#isMerging()) return { ok: false, message: MERGING_MESSAGE };
+      const conflicted = await this.#conflictedTarget(paths);
+      if (conflicted !== null) return { ok: false, message: conflicted };
       if (await this.#hasCommits()) {
         return await this.#action(["restore", "--staged", "--", ...paths]);
       }
@@ -637,6 +761,11 @@ export class GitRepository {
     if (paths.length === 0) return { ok: true };
     try {
       this.#assertPaths(paths);
+      if (paths.length > 1 && (await this.#isMerging())) {
+        return { ok: false, message: MERGING_MESSAGE };
+      }
+      const conflicted = await this.#conflictedTarget(paths);
+      if (conflicted !== null) return { ok: false, message: conflicted };
       const listed = await this.#git(["ls-files", "-z", "--", ...paths], { readOnly: true });
       const tracked = new Set(listed.stdout.toString("utf8").split("\0").filter(Boolean));
       const trackedPaths = paths.filter((path) => tracked.has(path));
@@ -670,6 +799,8 @@ export class GitRepository {
           message: "Changes are staged outside this project folder; unstage them first",
         };
       }
+      const marked = await this.#stagedMarkers(stagedPaths, prefix);
+      if (marked !== null) return { ok: false, message: marked };
       const result = await this.#git(["commit", "-F", "-"], { input: message });
       if (result.exitCode === 0) return { ok: true };
       const text = outputText(result);
@@ -680,6 +811,14 @@ export class GitRepository {
     } catch (error) {
       return isMissingGit(error) ? { ok: false, message: "Git is not installed" } : failure(error);
     }
+  }
+
+  async #stagedMarkers(stagedPaths: readonly string[], prefix: string): Promise<string | null> {
+    const resolved = await this.#resolved(null);
+    const merging = await this.#isMerging();
+    const candidates = merging ? resolved : resolved.filter((path) => stagedPaths.includes(path));
+    const marked = await this.#markedFile(await this.#top(), candidates, "index");
+    return marked === null ? null : `${projectPath(prefix, marked)} still has conflict markers.`;
   }
 
   async #log(request: GitLogRequest): Promise<GitCommit[]> {

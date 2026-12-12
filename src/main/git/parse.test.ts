@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { parseLineChanges, parseLog, parseNameStatus, parseStatusV2 } from "./parse";
+import {
+  parseIndexStages,
+  parseLineChanges,
+  parseLog,
+  parseNameStatus,
+  parseStatusV2,
+} from "./parse";
 
 const H = "1".repeat(40);
 const entry = (xy: string, path: string) => `1 ${xy} N... 100644 100644 100644 ${H} ${H} ${path}`;
@@ -269,5 +275,29 @@ describe("parseLineChanges", () => {
 
   it("returns nothing for an empty diff", () => {
     expect(parseLineChanges("")).toEqual([]);
+  });
+});
+
+describe("parseIndexStages", () => {
+  it("groups stages into conflict codes", () => {
+    const entry = (mode: string, stage: number, path: string) =>
+      `${mode} ${"a".repeat(40)} ${String(stage)}\t${path}\0`;
+    const output = [
+      entry("100644", 1, "both.tex"),
+      entry("100644", 2, "both.tex"),
+      entry("100644", 3, "both.tex"),
+      entry("100644", 1, "gone there.tex"),
+      entry("100755", 2, "gone there.tex"),
+      entry("160000", 3, "module"),
+    ].join("");
+    expect(parseIndexStages(output)).toEqual([
+      { path: "both.tex", code: "UU", modes: ["100644", "100644", "100644"] },
+      { path: "gone there.tex", code: "UD", modes: ["100644", "100755", "000000"] },
+      { path: "module", code: "UA", modes: ["000000", "000000", "160000"] },
+    ]);
+  });
+
+  it("ignores malformed entries", () => {
+    expect(parseIndexStages(["garbage", "100644 abc 0\tclean.tex", ""].join("\0"))).toEqual([]);
   });
 });

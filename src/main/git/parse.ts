@@ -9,6 +9,16 @@ import type {
 } from "../../shared/git";
 
 const CONFLICT_CODES: readonly GitConflictCode[] = ["DD", "AU", "UD", "UA", "DU", "AA", "UU"];
+const STAGE_CODES = new Map<string, GitConflictCode>([
+  ["1", "DD"],
+  ["2", "AU"],
+  ["12", "UD"],
+  ["3", "UA"],
+  ["13", "DU"],
+  ["23", "AA"],
+  ["123", "UU"],
+]);
+const MISSING_MODE = "000000";
 
 export interface UnmergedRecord {
   readonly path: string;
@@ -120,6 +130,28 @@ export function parseStatusV2(output: string, prefix: string): ParsedStatus {
     }
   }
   return { branch, hasCommits, upstream, ahead, behind, staged, unstaged, unmerged };
+}
+
+export function parseIndexStages(output: string): UnmergedRecord[] {
+  const entries = new Map<string, string[]>();
+  for (const entry of output.split("\0")) {
+    const tab = entry.indexOf("\t");
+    if (tab === -1) continue;
+    const [mode = "", , stage = ""] = entry.slice(0, tab).split(" ");
+    const index = Number(stage) - 1;
+    if (!Number.isInteger(index) || index < 0 || index > 2) continue;
+    const path = entry.slice(tab + 1);
+    const modes = entries.get(path) ?? [MISSING_MODE, MISSING_MODE, MISSING_MODE];
+    modes[index] = mode;
+    entries.set(path, modes);
+  }
+  const records: UnmergedRecord[] = [];
+  for (const [path, modes] of entries) {
+    const stages = modes.flatMap((mode, index) => (mode === MISSING_MODE ? [] : [index + 1]));
+    const code = STAGE_CODES.get(stages.join(""));
+    if (code) records.push({ path, code, modes });
+  }
+  return records;
 }
 
 function collect(
