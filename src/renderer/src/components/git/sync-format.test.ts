@@ -66,7 +66,13 @@ describe("syncTitle", () => {
 });
 
 describe("canSync", () => {
-  const ready = { branch: "main", hasCommits: true, remoteCount: 1, syncing: false };
+  const ready = {
+    branch: "main",
+    hasCommits: true,
+    remoteCount: 1,
+    syncing: false,
+    merging: false,
+  };
 
   it("is enabled when a branch has commits and a remote exists", () => {
     expect(canSync(ready)).toEqual({ enabled: true, reason: null });
@@ -76,6 +82,13 @@ describe("canSync", () => {
     expect(canSync({ ...ready, syncing: true })).toEqual({
       enabled: false,
       reason: "A sync is already running",
+    });
+  });
+
+  it("sync is blocked while merging", () => {
+    expect(canSync({ ...ready, merging: true })).toEqual({
+      enabled: false,
+      reason: "Finish or abort the merge first",
     });
   });
 

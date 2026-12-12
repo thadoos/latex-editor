@@ -28,6 +28,7 @@ type Choice =
 
 interface BranchPickerProps {
   readonly current: string | null;
+  readonly merging: boolean;
 }
 
 function takeError(git: GitStore): string {
@@ -40,7 +41,7 @@ function trackedLocally(remoteName: string, local: ReadonlySet<string>): boolean
   return local.has(remoteName.slice(remoteName.indexOf("/") + 1));
 }
 
-export function BranchPicker({ current }: BranchPickerProps) {
+export function BranchPicker({ current, merging }: BranchPickerProps) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const label = current ?? "Detached HEAD";
@@ -67,6 +68,7 @@ export function BranchPicker({ current }: BranchPickerProps) {
         <BranchMenu
           anchorRef={buttonRef}
           current={current}
+          merging={merging}
           onClose={() => {
             setOpen(false);
           }}
@@ -79,10 +81,11 @@ export function BranchPicker({ current }: BranchPickerProps) {
 interface BranchMenuProps {
   readonly anchorRef: RefObject<HTMLElement | null>;
   readonly current: string | null;
+  readonly merging: boolean;
   readonly onClose: () => void;
 }
 
-function BranchMenu({ anchorRef, current, onClose }: BranchMenuProps) {
+function BranchMenu({ anchorRef, current, merging, onClose }: BranchMenuProps) {
   const git = useGit();
   const { branches, remotes, busy, syncing } = useGitSnapshot();
   const [query, setQuery] = useState("");
@@ -96,6 +99,7 @@ function BranchMenu({ anchorRef, current, onClose }: BranchMenuProps) {
     node?.scrollIntoView({ block: "nearest" });
   }, []);
   const locked = busy || syncing !== null;
+  const branchingLocked = locked || merging;
 
   useEffect(() => {
     void git.loadBranches();
@@ -139,13 +143,14 @@ function BranchMenu({ anchorRef, current, onClose }: BranchMenuProps) {
   const choose = (choice: Choice | undefined) => {
     if (choice === undefined) return;
     if (choice.kind === "create") {
+      if (merging) return;
       setNewName(query.trim());
       setMode("create");
     } else if (choice.kind === "remote") {
       setMode("remote");
     } else if (choice.entry.name === current) {
       onClose();
-    } else if (!locked) {
+    } else if (!branchingLocked) {
       onClose();
       void git.switchBranch(choice.entry.name);
     }
@@ -217,7 +222,7 @@ function BranchMenu({ anchorRef, current, onClose }: BranchMenuProps) {
               role="option"
               aria-selected={isCurrent}
               title={entry.name}
-              disabled={locked && !isCurrent}
+              disabled={branchingLocked && !isCurrent}
               {...itemProps(index)}
               onClick={() => {
                 choose(choices[index]);
@@ -310,7 +315,7 @@ function BranchMenu({ anchorRef, current, onClose }: BranchMenuProps) {
             type="button"
             role="option"
             aria-selected={false}
-            disabled={locked}
+            disabled={branchingLocked}
             {...itemProps(createIndex)}
             onClick={() => {
               choose({ kind: "create" });

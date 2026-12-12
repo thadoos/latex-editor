@@ -9,6 +9,7 @@ interface SyncAvailabilityArgs {
   readonly hasCommits: boolean;
   readonly remoteCount: number;
   readonly syncing: boolean;
+  readonly merging: boolean;
 }
 
 interface FetchAvailabilityArgs {
@@ -57,8 +58,10 @@ export function canSync({
   hasCommits,
   remoteCount,
   syncing,
+  merging,
 }: SyncAvailabilityArgs): SyncAvailability {
   if (syncing) return blocked("A sync is already running");
+  if (merging) return blocked("Finish or abort the merge first");
   if (branch === null) return blocked("Switch to a branch first");
   if (!hasCommits) return blocked("Make a first commit before syncing");
   if (remoteCount === 0) return blocked("No remote configured. Add one from the branch menu");

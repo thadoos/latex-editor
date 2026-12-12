@@ -33,9 +33,9 @@ function RowButton({ label, icon, danger = false, onClick }: RowButtonProps) {
 interface ChangeRowProps {
   readonly change: GitChange;
   readonly staged: boolean;
-  readonly onStage: (path: string) => void;
-  readonly onUnstage: (path: string) => void;
-  readonly onDiscard: (path: string) => void;
+  readonly onStage?: ((path: string) => void) | undefined;
+  readonly onUnstage?: ((path: string) => void) | undefined;
+  readonly onDiscard?: ((path: string) => void) | undefined;
 }
 
 export function ChangeRow({ change, staged, onStage, onUnstage, onDiscard }: ChangeRowProps) {
@@ -103,7 +103,7 @@ export function ChangeRow({ change, staged, onStage, onUnstage, onDiscard }: Cha
               danger
               onClick={() => {
                 setConfirming(false);
-                onDiscard(change.path);
+                onDiscard?.(change.path);
               }}
             />
             <RowButton
@@ -125,7 +125,7 @@ export function ChangeRow({ change, staged, onStage, onUnstage, onDiscard }: Cha
                 }}
               />
             )}
-            {!staged && (
+            {onDiscard !== undefined && (
               <RowButton
                 label={`${discardVerb} changes`}
                 icon="discard"
@@ -134,7 +134,7 @@ export function ChangeRow({ change, staged, onStage, onUnstage, onDiscard }: Cha
                 }}
               />
             )}
-            {staged ? (
+            {onUnstage !== undefined && (
               <RowButton
                 label="Unstage changes"
                 icon="minus"
@@ -142,9 +142,10 @@ export function ChangeRow({ change, staged, onStage, onUnstage, onDiscard }: Cha
                   onUnstage(change.path);
                 }}
               />
-            ) : (
+            )}
+            {onStage !== undefined && (
               <RowButton
-                label="Stage changes"
+                label={change.kind === "conflicted" ? "Mark resolved" : "Stage changes"}
                 icon="plus"
                 onClick={() => {
                   onStage(change.path);

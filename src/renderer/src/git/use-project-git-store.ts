@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { GitStore, type DraftStorage } from "./git-store";
+import { GitStore, type DraftStorage, type EditorSession } from "./git-store";
 
 const DRAFT_KEY_PREFIX = "latexapp.commitDraft:";
 
@@ -18,14 +18,14 @@ interface Entry {
   readonly store: GitStore;
 }
 
-export function useProjectGitStore(root: string | null): GitStore | null {
+export function useProjectGitStore(root: string | null, editors: EditorSession): GitStore | null {
   const [entry, setEntry] = useState<Entry | null>(null);
 
   useEffect(() => {
     if (root === null) {
       return;
     }
-    const store = new GitStore(window.latexApp, {
+    const store = new GitStore(window.latexApp, editors, {
       storage: localDraftStorage,
       key: `${DRAFT_KEY_PREFIX}${root}`,
     });
@@ -46,7 +46,7 @@ export function useProjectGitStore(root: string | null): GitStore | null {
       store.dispose();
       setEntry(null);
     };
-  }, [root]);
+  }, [root, editors]);
 
   return root !== null && entry !== null && entry.root === root ? entry.store : null;
 }

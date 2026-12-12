@@ -31,6 +31,9 @@ const WELCOME: WorkspaceSnapshot = {
   previewPath: null,
   dirtyPaths: new Set(),
   conflictPaths: new Set(),
+  merging: false,
+  unresolved: 0,
+  conflicts: new Map(),
   compile: {
     status: "idle",
     rootFile: null,

@@ -10,6 +10,7 @@ interface SyncButtonProps {
   readonly upstream: string | null;
   readonly ahead: number;
   readonly behind: number;
+  readonly merging: boolean;
 }
 
 interface MenuAction {
@@ -20,14 +21,23 @@ interface MenuAction {
   readonly run: () => void;
 }
 
-export function SyncButton({ branch, hasCommits, upstream, ahead, behind }: SyncButtonProps) {
+export function SyncButton({
+  branch,
+  hasCommits,
+  upstream,
+  ahead,
+  behind,
+  merging,
+}: SyncButtonProps) {
   const git = useGit();
   const { syncing, remotes } = useGitSnapshot();
   const [menuOpen, setMenuOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const busy = syncing !== null;
   const remoteCount = remotes.length;
-  const sync = canSync({ branch, hasCommits, remoteCount, syncing: busy });
+  const remoteState = { branch, hasCommits, remoteCount, syncing: busy };
+  const push = canSync({ ...remoteState, merging: false });
+  const sync = canSync({ ...remoteState, merging });
   const fetch = canFetch({ remoteCount, syncing: busy });
   const counts = { ahead, behind, upstream };
   const badge = syncBadge(counts, remoteCount > 0 && hasCommits);
@@ -52,7 +62,7 @@ export function SyncButton({ branch, hasCommits, upstream, ahead, behind }: Sync
       id: "push",
       label: "Push",
       icon: "arrowUp",
-      availability: sync,
+      availability: push,
       run: () => void git.push(),
     },
   ];

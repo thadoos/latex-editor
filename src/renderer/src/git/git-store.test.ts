@@ -5,6 +5,7 @@ import {
   GitStore,
   HISTORY_PAGE_SIZE,
   type DraftStorage,
+  type EditorSession,
   type GitApi,
 } from "./git-store";
 
@@ -74,6 +75,8 @@ function makeApi(overrides: Partial<GitApi> = {}) {
   };
 }
 
+const EDITORS: EditorSession = { saveAll: () => Promise.resolve(true) };
+
 async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -81,7 +84,7 @@ async function settle(): Promise<void> {
 describe("GitStore", () => {
   it("refresh sets state", async () => {
     const { api } = makeApi();
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     await store.refresh();
     expect(store.getSnapshot().state).toEqual(REPO);
   });
@@ -90,7 +93,7 @@ describe("GitStore", () => {
     const { api } = makeApi({
       gitCommit: vi.fn(() => Promise.resolve({ ok: false as const, message: "no identity" })),
     });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     expect(await store.commit("msg")).toBe(false);
     expect(store.getSnapshot().error).toBe("no identity");
     expect(store.getSnapshot().busy).toBe(false);
@@ -100,11 +103,39 @@ describe("GitStore", () => {
 
   it("stage calls the api then refreshes", async () => {
     const { api } = makeApi();
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     expect(await store.stage(["a.tex"])).toBe(true);
     expect(api.gitStage).toHaveBeenCalledWith(["a.tex"]);
     expect(api.gitState).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().state).toEqual(REPO);
+  });
+
+  it("stage flushes buffers before staging", async () => {
+    const { api } = makeApi();
+    const saveAll = vi.fn(() => Promise.resolve(true));
+    const store = new GitStore(api, { saveAll });
+    expect(await store.stage(["a.tex"])).toBe(true);
+    expect(await store.stageAll()).toBe(true);
+    expect(saveAll).toHaveBeenCalledTimes(2);
+    expect(saveAll.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(api.gitStage).mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(saveAll.mock.invocationCallOrder[1]).toBeLessThan(
+      vi.mocked(api.gitStageAll).mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it.each([
+    ["stage", (store: GitStore) => store.stage(["a.tex"])],
+    ["stage all", (store: GitStore) => store.stageAll()],
+  ])("%s does not stage when buffers cannot be saved", async (_, run) => {
+    const { api } = makeApi();
+    const store = new GitStore(api, { saveAll: () => Promise.resolve(false) });
+    expect(await run(store)).toBe(false);
+    expect(api.gitStage).not.toHaveBeenCalled();
+    expect(api.gitStageAll).not.toHaveBeenCalled();
+    expect(store.getSnapshot().error).toBe("Resolve save conflicts before staging");
+    expect(store.getSnapshot().busy).toBe(false);
   });
 
   it("loadHistory(true) replaces and loadHistory(false) appends", async () => {
@@ -115,7 +146,7 @@ describe("GitStore", () => {
       .mockResolvedValueOnce([commit(500)])
       .mockResolvedValueOnce([commit(900)]);
     const { api } = makeApi({ gitLog });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     await store.loadHistory(true);
     expect(store.getSnapshot().commits).toHaveLength(HISTORY_PAGE_SIZE);
     expect(store.getSnapshot().hasMoreCommits).toBe(true);
@@ -133,7 +164,7 @@ describe("GitStore", () => {
 
   it("showFileHistory filters the log by path", async () => {
     const { api } = makeApi();
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     await store.showFileHistory("a.tex");
     expect(api.gitLog).toHaveBeenCalledWith({
       skip: 0,
@@ -146,7 +177,7 @@ describe("GitStore", () => {
 
   it("setSegment loads history the first time History is shown", async () => {
     const { api } = makeApi({ gitLog: vi.fn(() => Promise.resolve([commit(1)])) });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     await store.setSegment("history");
     expect(store.getSnapshot().segment).toBe("history");
     expect(store.getSnapshot().commits).toHaveLength(1);
@@ -158,7 +189,7 @@ describe("GitStore", () => {
   it("selectCommit loads the commit files", async () => {
     const files = [{ path: "a.tex", originalPath: null, kind: "added" as const }];
     const { api } = makeApi({ gitCommitFiles: vi.fn(() => Promise.resolve(files)) });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     await store.selectCommit("h1");
     expect(store.getSnapshot().selectedCommit).toBe("h1");
     expect(store.getSnapshot().commitFiles).toEqual(files);
@@ -168,7 +199,7 @@ describe("GitStore", () => {
 
   it("an onGitChanged callback triggers a refresh", async () => {
     const { api, fireChanged } = makeApi();
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     fireChanged();
     await settle();
     expect(api.gitState).toHaveBeenCalledTimes(1);
@@ -185,7 +216,7 @@ describe("GitStore", () => {
           }),
       ),
     });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     const pending = store.sync();
     expect(store.getSnapshot().syncing).toBe("sync");
     resolve({ ok: true });
@@ -197,7 +228,7 @@ describe("GitStore", () => {
 
   it("a rejected api call still clears syncing and sets error", async () => {
     const { api } = makeApi({ gitPush: vi.fn(() => Promise.reject(new Error("ipc down"))) });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     expect(await store.push()).toBe(false);
     expect(store.getSnapshot().syncing).toBeNull();
     expect(store.getSnapshot().error).toBe("ipc down");
@@ -207,7 +238,7 @@ describe("GitStore", () => {
     const { api } = makeApi({
       gitPull: vi.fn(() => Promise.resolve({ ok: false as const, message: "Can't fast-forward." })),
     });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     expect(await store.pull()).toBe(false);
     expect(store.getSnapshot().error).toBe("Can't fast-forward.");
     expect(store.getSnapshot().syncing).toBeNull();
@@ -223,7 +254,7 @@ describe("GitStore", () => {
           }),
       ),
     });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     const first = store.fetch();
     expect(await store.push()).toBe(false);
     expect(api.gitPush).not.toHaveBeenCalled();
@@ -234,7 +265,7 @@ describe("GitStore", () => {
 
   it("switchBranch refreshes status and branches", async () => {
     const { api } = makeApi();
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     expect(await store.switchBranch("dev")).toBe(true);
     expect(api.gitSwitchBranch).toHaveBeenCalledWith("dev");
     expect(api.gitState).toHaveBeenCalledTimes(1);
@@ -247,7 +278,7 @@ describe("GitStore", () => {
         Promise.resolve({ ok: false as const, message: "Invalid branch name" }),
       ),
     });
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     expect(await store.createBranch("a b")).toBe(false);
     expect(store.getSnapshot().error).toBe("Invalid branch name");
     expect(store.getSnapshot().branches).toEqual(BRANCHES);
@@ -255,7 +286,7 @@ describe("GitStore", () => {
 
   it("addRemote reloads remotes", async () => {
     const { api } = makeApi();
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     expect(await store.addRemote("origin", "/tmp/origin.git")).toBe(true);
     expect(api.gitAddRemote).toHaveBeenCalledWith("origin", "/tmp/origin.git");
     expect(store.getSnapshot().remotes).toEqual([REMOTE]);
@@ -286,13 +317,13 @@ describe("GitStore commit draft", () => {
   it("initialises from storage", () => {
     const { api } = makeApi();
     const { storage } = makeStorage({ [KEY]: "saved" });
-    const store = new GitStore(api, { storage, key: KEY });
+    const store = new GitStore(api, EDITORS, { storage, key: KEY });
     expect(store.getSnapshot().commitDraft).toBe("saved");
   });
 
   it("starts empty without storage", () => {
     const { api } = makeApi();
-    const store = new GitStore(api);
+    const store = new GitStore(api, EDITORS);
     store.setCommitDraft("x");
     expect(store.getSnapshot().commitDraft).toBe("x");
   });
@@ -301,7 +332,7 @@ describe("GitStore commit draft", () => {
     vi.useFakeTimers();
     const { api } = makeApi();
     const { storage, data } = makeStorage();
-    const store = new GitStore(api, { storage, key: KEY });
+    const store = new GitStore(api, EDITORS, { storage, key: KEY });
     store.setCommitDraft("a");
     store.setCommitDraft("ab");
     expect(store.getSnapshot().commitDraft).toBe("ab");
@@ -315,7 +346,7 @@ describe("GitStore commit draft", () => {
     vi.useFakeTimers();
     const { api } = makeApi();
     const { storage, data } = makeStorage();
-    const store = new GitStore(api, { storage, key: KEY });
+    const store = new GitStore(api, EDITORS, { storage, key: KEY });
     store.setCommitDraft("pending");
     store.dispose();
     expect(data.get(KEY)).toBe("pending");
@@ -326,7 +357,7 @@ describe("GitStore commit draft", () => {
   it("clears state and storage after a successful commit", async () => {
     const { api } = makeApi();
     const { storage, data } = makeStorage({ [KEY]: "msg" });
-    const store = new GitStore(api, { storage, key: KEY });
+    const store = new GitStore(api, EDITORS, { storage, key: KEY });
     expect(await store.commit("msg")).toBe(true);
     expect(store.getSnapshot().commitDraft).toBe("");
     expect(data.has(KEY)).toBe(false);
@@ -338,7 +369,7 @@ describe("GitStore commit draft", () => {
       gitCommit: vi.fn(() => Promise.resolve({ ok: false as const, message: "no identity" })),
     });
     const { storage, data } = makeStorage();
-    const store = new GitStore(api, { storage, key: KEY });
+    const store = new GitStore(api, EDITORS, { storage, key: KEY });
     store.setCommitDraft("keep me");
     expect(await store.commit("keep me")).toBe(false);
     expect(store.getSnapshot().commitDraft).toBe("keep me");
@@ -352,7 +383,7 @@ describe("GitStore commit draft", () => {
       throw new Error("denied");
     };
     const storage: DraftStorage = { get: boom, set: boom, remove: boom };
-    const store = new GitStore(api, { storage, key: KEY });
+    const store = new GitStore(api, EDITORS, { storage, key: KEY });
     expect(store.getSnapshot().commitDraft).toBe("");
     store.setCommitDraft("x");
     expect(() => vi.advanceTimersByTime(DRAFT_WRITE_DELAY_MS)).not.toThrow();

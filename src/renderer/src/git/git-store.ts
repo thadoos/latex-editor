@@ -32,6 +32,10 @@ export type GitApi = Pick<
   | "onGitChanged"
 >;
 
+export interface EditorSession {
+  saveAll(): Promise<boolean>;
+}
+
 export type GitSyncOperation = "fetch" | "pull" | "push" | "sync";
 
 export type GitSegment = "changes" | "history";
@@ -97,6 +101,7 @@ export class GitStore {
 
   constructor(
     private readonly api: GitApi,
+    private readonly editors: EditorSession,
     private readonly drafts: DraftBinding | null = null,
   ) {
     this.#snapshot = { ...this.#snapshot, commitDraft: this.#readDraft() };
@@ -128,7 +133,7 @@ export class GitStore {
   }
 
   stage(paths: readonly string[]): Promise<boolean> {
-    return this.#act(() => this.api.gitStage(paths));
+    return this.#actOnSaved(() => this.api.gitStage(paths));
   }
 
   unstage(paths: readonly string[]): Promise<boolean> {
@@ -140,7 +145,7 @@ export class GitStore {
   }
 
   stageAll(): Promise<boolean> {
-    return this.#act(() => this.api.gitStageAll());
+    return this.#actOnSaved(() => this.api.gitStageAll());
   }
 
   unstageAll(): Promise<boolean> {
@@ -366,6 +371,14 @@ export class GitStore {
       }
     }
     return ok;
+  }
+
+  #actOnSaved(action: () => Promise<GitActionResult>): Promise<boolean> {
+    return this.#act(async () =>
+      (await this.editors.saveAll())
+        ? action()
+        : { ok: false, message: "Resolve save conflicts before staging" },
+    );
   }
 
   async #act(action: () => Promise<GitActionResult>): Promise<boolean> {

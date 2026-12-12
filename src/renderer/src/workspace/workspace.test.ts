@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LatexAppApi, ProjectInfo, SaveResult } from "../../../shared/api";
 import {
   encodeDiffKey,
+  type GitChange,
+  type GitConflict,
   type GitDiffTarget,
   type GitLineChange,
   type GitState,
@@ -16,6 +18,28 @@ import { AUTOSAVE_DELAY_MS, Workspace } from "./workspace";
 
 const PROJECT: ProjectInfo = { root: "/project", name: "project", tree: [], autoCompile: true };
 const PATH = "main.tex";
+const BOTH_MODIFIED: GitConflict = { code: "UU", resolution: "markers", markerSize: 7 };
+
+function conflicted(path: string): GitChange {
+  return { path, originalPath: null, kind: "conflicted", conflict: BOTH_MODIFIED };
+}
+
+function repoState(conflicts: readonly string[]): GitState {
+  return {
+    kind: "repo",
+    status: {
+      branch: "main",
+      hasCommits: true,
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      merging: conflicts.length > 0,
+      unresolved: conflicts.length,
+      staged: [],
+      unstaged: conflicts.map(conflicted),
+    },
+  };
+}
 
 function fakeView() {
   const view = {
@@ -53,8 +77,10 @@ async function openWorkspace(
     getSettings?: () => Promise<FakeSettings>;
     project?: ProjectInfo;
     repo?: boolean;
+    conflicts?: readonly string[];
   } = {},
 ) {
+  let conflicts = overrides.conflicts ?? [];
   const disk = new Map([
     [PATH, "one"],
     ["other.tex", "two"],
@@ -92,11 +118,7 @@ async function openWorkspace(
       return () => undefined;
     },
     gitState: vi.fn((): Promise<GitState> =>
-      Promise.resolve(
-        overrides.repo === false
-          ? { kind: "no-repo" }
-          : ({ kind: "repo", status: { branch: "main" } } as unknown as GitState),
-      ),
+      Promise.resolve(overrides.repo === false ? { kind: "no-repo" } : repoState(conflicts)),
     ),
     gitLineChanges: vi.fn((): Promise<readonly GitLineChange[]> => Promise.resolve([])),
     onFileChanged: (listener: (path: string) => void) => {
@@ -120,6 +142,7 @@ async function openWorkspace(
     addBibEntry: () => Promise.resolve({ ok: true, key: "key" }),
     setActiveFile: () => undefined,
     requestCompile,
+    cleanBuild: () => Promise.resolve(),
     syncToSource: () => Promise.resolve({ file: PATH, line: 1 }),
   };
   const workspace = new Workspace(api as unknown as LatexAppApi);
@@ -143,6 +166,9 @@ async function openWorkspace(
     },
     notifyGitChanged: () => {
       notifyGitChanged();
+    },
+    setConflicts: (paths: readonly string[]) => {
+      conflicts = paths;
     },
     changeOnDisk: async (text: string) => {
       disk.set(PATH, text);
@@ -981,5 +1007,81 @@ describe("Workspace git gutter", () => {
     await Promise.resolve();
 
     expect(editor.api.gitLineChanges).not.toHaveBeenCalled();
+  });
+});
+
+describe("Workspace merge conflicts", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  it("does not compile on open while files are unresolved", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH] });
+
+    await settle();
+
+    expect(editor.requestCompile).not.toHaveBeenCalled();
+  });
+
+  it("does not auto compile after a save while unresolved", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH] });
+
+    editor.type("x");
+    await editor.autosave();
+    editor.workspace.setAutoCompile(true);
+    await settle();
+
+    expect(editor.disk.get(PATH)).toBe("xone");
+    expect(editor.requestCompile).not.toHaveBeenCalled();
+  });
+
+  it("manual compile still works while unresolved", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH] });
+
+    editor.workspace.compileNow();
+    await settle();
+    expect(editor.requestCompile).toHaveBeenLastCalledWith({ force: true });
+    await editor.workspace.cleanBuild();
+    await settle();
+    await editor.workspace.saveAllAndCompile();
+
+    expect(editor.requestCompile).toHaveBeenCalledTimes(3);
+  });
+
+  it("compiles once when the last conflict is resolved", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH, "other.tex"] });
+    editor.setConflicts([PATH]);
+    editor.notifyGitChanged();
+    await settle();
+    expect(editor.requestCompile).not.toHaveBeenCalled();
+
+    editor.setConflicts([]);
+    editor.notifyGitChanged();
+    await settle();
+    editor.notifyGitChanged();
+    await settle();
+
+    expect(editor.requestCompile).toHaveBeenCalledTimes(1);
+  });
+
+  it("exposes conflicts by path", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH] });
+    await settle();
+
+    const snapshot = editor.workspace.getSnapshot();
+
+    expect(snapshot).toMatchObject({ merging: true, unresolved: 1 });
+    expect([...snapshot.conflicts]).toEqual([[PATH, BOTH_MODIFIED]]);
+    editor.setConflicts([]);
+    editor.notifyGitChanged();
+    await settle();
+    expect(editor.workspace.getSnapshot()).toMatchObject({ merging: false, unresolved: 0 });
+    expect(editor.workspace.getSnapshot().conflicts.size).toBe(0);
   });
 });

@@ -214,7 +214,7 @@ function ProjectWorkspace() {
 export function App() {
   const workspace = useWorkspace();
   const { error, project, dialog, settings } = useWorkspaceSnapshot();
-  const git = useProjectGitStore(project?.root ?? null);
+  const git = useProjectGitStore(project?.root ?? null, workspace);
   const projectRoot = project?.root ?? null;
 
   useEffect(() => {

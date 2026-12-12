@@ -26,8 +26,10 @@ function errorMessage(error: unknown): string {
 import {
   encodeDiffKey,
   isDiffKey,
+  type GitConflict,
   type GitDiffTarget,
   type GitLineChange,
+  type GitState,
 } from "../../../shared/git";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
@@ -61,6 +63,9 @@ export interface WorkspaceSnapshot {
   readonly previewPath: string | null;
   readonly dirtyPaths: ReadonlySet<string>;
   readonly conflictPaths: ReadonlySet<string>;
+  readonly merging: boolean;
+  readonly unresolved: number;
+  readonly conflicts: ReadonlyMap<string, GitConflict>;
   readonly compile: CompileState;
   readonly autoCompile: boolean;
   readonly error: string | null;
@@ -112,6 +117,30 @@ function withMembership(
   return next;
 }
 
+function conflictsOf(state: GitState): ReadonlyMap<string, GitConflict> {
+  const changes = state.kind === "repo" ? state.status.unstaged : [];
+  return new Map(
+    changes.flatMap(({ path, conflict }) => (conflict === undefined ? [] : [[path, conflict]])),
+  );
+}
+
+function sameConflicts(
+  left: ReadonlyMap<string, GitConflict>,
+  right: ReadonlyMap<string, GitConflict>,
+): boolean {
+  return (
+    left.size === right.size &&
+    [...left].every(([path, conflict]) => {
+      const other = right.get(path);
+      return (
+        other?.code === conflict.code &&
+        other.resolution === conflict.resolution &&
+        other.markerSize === conflict.markerSize
+      );
+    })
+  );
+}
+
 function findFile(nodes: readonly FileNode[], path: string): boolean {
   return nodes.some(
     (node) => node.path === path || (node.children !== undefined && findFile(node.children, path)),
@@ -136,6 +165,9 @@ export class Workspace {
     previewPath: null,
     dirtyPaths: new Set(),
     conflictPaths: new Set(),
+    merging: false,
+    unresolved: 0,
+    conflicts: new Map(),
     compile: INITIAL_COMPILE_STATE,
     autoCompile: true,
     error: null,
@@ -163,7 +195,8 @@ export class Workspace {
   #opening: Promise<unknown> = Promise.resolve();
   #compileOnSave = true;
   #gitMarkersRequest = 0;
-  #gitRepo: boolean | null = null;
+  #gitRepo = false;
+  #gitStatus: Promise<boolean> = Promise.resolve(false);
 
   constructor(private readonly api: LatexAppApi) {
     this.#saver = new DebouncedSaver(AUTOSAVE_DELAY_MS, (path) => this.#save(path));
@@ -208,9 +241,7 @@ export class Workspace {
       void this.#handleExternalChange(path);
     });
     api.onGitChanged(() => {
-      if (this.#gitRepo === false) {
-        this.#gitRepo = null;
-      }
+      void this.#handleGitChange();
       void this.#refreshGitMarkers();
     });
     api.onSourcesChanged(() => {
@@ -385,7 +416,7 @@ export class Workspace {
     const saved = this.#snapshot.settings?.projectLayouts[project.root];
     this.#states.clear();
     this.#savedText.clear();
-    this.#gitRepo = null;
+    this.#gitRepo = false;
     this.#update({
       project,
       tree: project.tree,
@@ -394,6 +425,9 @@ export class Workspace {
       previewPath: null,
       dirtyPaths: new Set(),
       conflictPaths: new Set(),
+      merging: false,
+      unresolved: 0,
+      conflicts: new Map(),
       compile: INITIAL_COMPILE_STATE,
       autoCompile: project.autoCompile,
       error: null,
@@ -404,7 +438,7 @@ export class Workspace {
     this.#scheduleIndexRefresh();
     this.api.setActiveFile(null);
     this.#syncView();
-    this.api.requestCompile();
+    void this.#requestGatedCompile();
     void this.refreshSettings();
 
     const toOpen = (saved?.openPaths ?? []).filter((path) => findFile(project.tree, path));
@@ -730,7 +764,7 @@ export class Workspace {
   setAutoCompile(autoCompile: boolean): void {
     this.#update({ autoCompile });
     if (autoCompile) {
-      this.compileNow();
+      void this.#saver.flushAll().then(() => this.#requestGatedCompile({ force: true }));
     }
   }
 
@@ -889,7 +923,66 @@ export class Workspace {
 
   #autoCompile(): void {
     if (this.#snapshot.autoCompile && this.#saver.pendingCount === 0) {
-      this.api.requestCompile();
+      void this.#requestGatedCompile();
+    }
+  }
+
+  async #requestGatedCompile(...options: Parameters<LatexAppApi["requestCompile"]>): Promise<void> {
+    const { project } = this.#snapshot;
+    await this.#refreshGitStatus();
+    if (this.#snapshot.project === project && this.#snapshot.unresolved === 0) {
+      this.api.requestCompile(...options);
+    }
+  }
+
+  async #handleGitChange(): Promise<void> {
+    if (await this.#refreshGitStatus()) {
+      this.#autoCompile();
+    }
+  }
+
+  #refreshGitStatus(): Promise<boolean> {
+    const load = () => this.#loadGitStatus();
+    this.#gitStatus = this.#gitStatus.then(load, load);
+    return this.#gitStatus;
+  }
+
+  async #loadGitStatus(): Promise<boolean> {
+    const { project } = this.#snapshot;
+    if (project === null) {
+      return false;
+    }
+    let state: GitState;
+    try {
+      state = await this.api.gitState();
+    } catch {
+      if (this.#snapshot.project === project) {
+        this.#gitRepo = false;
+      }
+      return false;
+    }
+    if (this.#snapshot.project !== project) {
+      return false;
+    }
+    this.#gitRepo = state.kind === "repo";
+    const wasUnresolved = this.#snapshot.unresolved > 0;
+    this.#applyGitStatus(state);
+    return wasUnresolved && this.#snapshot.unresolved === 0;
+  }
+
+  #applyGitStatus(state: GitState): void {
+    const merging = state.kind === "repo" && state.status.merging;
+    const unresolved = state.kind === "repo" ? state.status.unresolved : 0;
+    const next = conflictsOf(state);
+    const conflicts = sameConflicts(this.#snapshot.conflicts, next)
+      ? this.#snapshot.conflicts
+      : next;
+    if (
+      merging !== this.#snapshot.merging ||
+      unresolved !== this.#snapshot.unresolved ||
+      conflicts !== this.#snapshot.conflicts
+    ) {
+      this.#update({ merging, unresolved, conflicts });
     }
   }
 
@@ -942,7 +1035,7 @@ export class Workspace {
     const becameReady = tex.state === "ready" && this.#snapshot.tex?.state !== "ready";
     this.#update({ tex });
     if (becameReady && this.#snapshot.project !== null) {
-      this.api.requestCompile({ force: true });
+      void this.#requestGatedCompile({ force: true });
     }
   }
 
@@ -1018,7 +1111,7 @@ export class Workspace {
   async #refreshGitMarkers(): Promise<void> {
     const request = ++this.#gitMarkersRequest;
     const { project, activePath: path } = this.#snapshot;
-    if (project === null || path === null || !usesTextEditor(path) || this.#gitRepo === false) {
+    if (project === null || path === null || !usesTextEditor(path)) {
       return;
     }
     const changes = await this.#loadLineChanges(project, path);
@@ -1037,14 +1130,10 @@ export class Workspace {
 
   async #loadLineChanges(project: ProjectInfo, path: string): Promise<readonly GitLineChange[]> {
     try {
-      if (this.#gitRepo === null) {
-        const state = await this.api.gitState();
-        if (this.#snapshot.project !== project) {
-          return [];
-        }
-        this.#gitRepo = state.kind === "repo";
-      }
-      return this.#gitRepo ? await this.api.gitLineChanges(path) : [];
+      await this.#gitStatus;
+      return this.#snapshot.project === project && this.#gitRepo
+        ? await this.api.gitLineChanges(path)
+        : [];
     } catch {
       if (this.#snapshot.project === project) {
         this.#gitRepo = false;

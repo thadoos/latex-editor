@@ -90,20 +90,27 @@ export function SourceControlView() {
   }
 
   const { status } = state;
-  const unstagedPaths = status.unstaged.map((change) => change.path);
-  const untrackedCount = status.unstaged.filter((change) => change.kind === "untracked").length;
+  const { merging } = status;
+  const conflicted = status.unstaged.filter((change) => change.kind === "conflicted");
+  const unstaged = status.unstaged.filter((change) => change.kind !== "conflicted");
+  const unstagedPaths = unstaged.map((change) => change.path);
+  const untrackedCount = unstaged.filter((change) => change.kind === "untracked").length;
+  const stage = (path: string) => void git.stage([path]);
+  const unstage = (path: string) => void git.unstage([path]);
+  const discard = (path: string) => void git.discard([path]);
   const clean = status.staged.length === 0 && status.unstaged.length === 0;
 
   return (
     <div className="scm">
       <div className="scm-header">
-        <BranchPicker current={status.branch} />
+        <BranchPicker current={status.branch} merging={merging} />
         <SyncButton
           branch={status.branch}
           hasCommits={status.hasCommits}
           upstream={status.upstream}
           ahead={status.ahead}
           behind={status.behind}
+          merging={merging}
         />
       </div>
       <div className="scm-switch">
@@ -129,18 +136,32 @@ export function SourceControlView() {
               hint="Edits you make show up here, ready to stage and commit."
             />
           )}
+          {conflicted.length > 0 && (
+            <ChangeSection title="Conflicts" count={conflicted.length} actions={null}>
+              {conflicted.map((change) => (
+                <ChangeRow
+                  key={change.path}
+                  change={change}
+                  staged={false}
+                  onStage={change.conflict?.resolution === "markers" ? stage : undefined}
+                />
+              ))}
+            </ChangeSection>
+          )}
           {status.staged.length > 0 && (
             <ChangeSection
               title="Staged Changes"
               count={status.staged.length}
               actions={
-                <IconAction
-                  label="Unstage all"
-                  icon="minus"
-                  onClick={() => {
-                    void git.unstageAll();
-                  }}
-                />
+                !merging && (
+                  <IconAction
+                    label="Unstage all"
+                    icon="minus"
+                    onClick={() => {
+                      void git.unstageAll();
+                    }}
+                  />
+                )
               }
             >
               {status.staged.map((change) => (
@@ -148,26 +169,26 @@ export function SourceControlView() {
                   key={`${change.originalPath ?? ""}>${change.path}`}
                   change={change}
                   staged
-                  onStage={(path) => void git.stage([path])}
-                  onUnstage={(path) => void git.unstage([path])}
-                  onDiscard={(path) => void git.discard([path])}
+                  onUnstage={merging ? undefined : unstage}
                 />
               ))}
             </ChangeSection>
           )}
-          {status.unstaged.length > 0 && (
+          {unstaged.length > 0 && (
             <ChangeSection
               title="Changes"
-              count={status.unstaged.length}
+              count={unstaged.length}
               actions={
                 <>
-                  <IconAction
-                    label="Discard all changes"
-                    icon="discard"
-                    onClick={() => {
-                      setConfirmingDiscardAll(true);
-                    }}
-                  />
+                  {!merging && (
+                    <IconAction
+                      label="Discard all changes"
+                      icon="discard"
+                      onClick={() => {
+                        setConfirmingDiscardAll(true);
+                      }}
+                    />
+                  )}
                   <IconAction
                     label="Stage all changes"
                     icon="plus"
@@ -178,14 +199,13 @@ export function SourceControlView() {
                 </>
               }
             >
-              {status.unstaged.map((change) => (
+              {unstaged.map((change) => (
                 <ChangeRow
                   key={`${change.originalPath ?? ""}>${change.path}`}
                   change={change}
                   staged={false}
-                  onStage={(path) => void git.stage([path])}
-                  onUnstage={(path) => void git.unstage([path])}
-                  onDiscard={(path) => void git.discard([path])}
+                  onStage={stage}
+                  onDiscard={discard}
                 />
               ))}
             </ChangeSection>
