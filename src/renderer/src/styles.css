@@ -2353,6 +2353,33 @@ input {
   font-size: 12px;
 }
 
+.icon-choices {
+  display: flex;
+  gap: 8px;
+}
+
+.icon-choices__option {
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  padding: 2px;
+  cursor: pointer;
+}
+
+.icon-choices__option:hover {
+  background: var(--hover);
+}
+
+.icon-choices__option--active {
+  border-color: var(--accent);
+}
+
+.icon-choices__image {
+  display: block;
+  width: 56px;
+  height: 56px;
+}
+
 .setting-row__status {
   display: flex;
   align-items: center;

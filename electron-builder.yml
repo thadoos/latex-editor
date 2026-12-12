@@ -8,6 +8,7 @@ files:
   - out/**
   - package.json
   - "!**/*.map"
+  - resources/**
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 asar: true
 electronFuses:

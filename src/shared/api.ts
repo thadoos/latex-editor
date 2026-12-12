@@ -88,6 +88,7 @@ export type UpdateChannel = "stable" | "beta";
 export type SidebarStyle = "translucent" | "opaque";
 export type InterfaceStyle = "cards" | "flat";
 export type ViewMode = "source" | "split" | "preview";
+export type AppIcon = "xl" | "braces";
 
 export interface ProjectLayout {
   readonly sidebarWidth: number;
@@ -103,6 +104,7 @@ export interface AppSettings {
   readonly theme: ThemePreference;
   readonly sidebarStyle: SidebarStyle;
   readonly interfaceStyle: InterfaceStyle;
+  readonly appIcon: AppIcon;
   readonly sidebarCollapsed: boolean;
   readonly scrollSync: boolean;
   readonly vimMode: boolean;
@@ -305,6 +307,7 @@ export interface LatexAppApi {
         | "theme"
         | "sidebarStyle"
         | "interfaceStyle"
+        | "appIcon"
         | "sidebarCollapsed"
         | "scrollSync"
         | "vimMode"

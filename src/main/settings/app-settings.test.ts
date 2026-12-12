@@ -45,6 +45,13 @@ describe("parseAppSettings", () => {
     });
   });
 
+  it("uses the xl app icon unless braces is chosen", () => {
+    expect(parseAppSettings("{}").appIcon).toBe("xl");
+    expect(parseAppSettings('{"appIcon":"braces"}').appIcon).toBe("braces");
+    expect(sanitiseSettingsPatch({ appIcon: "braces" })).toEqual({ appIcon: "braces" });
+    expect(sanitiseSettingsPatch({ appIcon: "star" })).toEqual({ appIcon: "xl" });
+  });
+
   it("keeps valid values and replaces invalid ones with defaults", () => {
     const parsed = parseAppSettings(
       JSON.stringify({
@@ -73,6 +80,7 @@ describe("parseAppSettings", () => {
       theme: "system",
       sidebarStyle: "translucent",
       interfaceStyle: "cards",
+      appIcon: "xl",
       sidebarCollapsed: false,
       scrollSync: true,
       vimMode: false,

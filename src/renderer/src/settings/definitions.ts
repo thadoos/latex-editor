@@ -4,6 +4,7 @@ export type SettingId =
   | "theme"
   | "interface-style"
   | "sidebar-style"
+  | "app-icon"
   | "scroll-sync"
   | "vim-mode"
   | "show-hidden-files"
@@ -94,6 +95,20 @@ const SIDEBAR_STYLE = defineSetting<AppSettings["sidebarStyle"]>({
   },
 });
 
+const APP_ICON = defineSetting<AppSettings["appIcon"]>({
+  id: "app-icon",
+  label: "App Icon",
+  hint: "The icon shown while the app is running.",
+  options: [
+    { value: "xl", label: "XL" },
+    { value: "braces", label: "Braces" },
+  ],
+  value: (settings) => settings.appIcon,
+  apply: (appIcon, actions) => {
+    actions.updateSettings({ appIcon });
+  },
+});
+
 const TEX_SOURCE = defineSetting<AppSettings["texSource"]>({
   id: "tex-source",
   label: "TeX Installation",
@@ -179,6 +194,7 @@ export function settingDefinitions(platform: string): readonly SettingDefinition
         THEME,
         INTERFACE_STYLE,
         SIDEBAR_STYLE,
+        APP_ICON,
         SCROLL_SYNC,
         SHOW_HIDDEN_FILES,
         VIM_MODE,
@@ -188,6 +204,7 @@ export function settingDefinitions(platform: string): readonly SettingDefinition
     : [
         THEME,
         INTERFACE_STYLE,
+        APP_ICON,
         SCROLL_SYNC,
         SHOW_HIDDEN_FILES,
         VIM_MODE,

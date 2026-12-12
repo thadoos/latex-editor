@@ -1,6 +1,9 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, dialog, nativeTheme, session, type WebContents } from "electron";
+import bracesIconPath from "../../resources/icons/braces.png?asset";
+import xlIconPath from "../../resources/icons/xl.png?asset";
+import { applyAppIcon } from "./app-icon";
 import { APP_ORIGIN } from "./app-path";
 import { handleAppProtocol, registerAppScheme } from "./app-protocol";
 import { guardWindowClose } from "./close-guard";
@@ -11,8 +14,12 @@ import { hasSameOrigin } from "./navigation";
 import { AppSettingsStore } from "./settings/app-settings";
 import { TexManager } from "./tex/tex-manager";
 import { Updater } from "./updater";
-import { IpcChannel, type SidebarStyle } from "../shared/api";
+import { IpcChannel, type AppIcon, type SidebarStyle } from "../shared/api";
 
+const APP_ICON_PATHS: Readonly<Record<AppIcon, string>> = {
+  xl: xlIconPath,
+  braces: bracesIconPath,
+};
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
 const rendererUrl = devServerUrl ?? `${APP_ORIGIN}/index.html`;
 let isQuitting = false;
@@ -69,13 +76,14 @@ async function confirmDiscard(
   return response === 1;
 }
 
-function createMainWindow(sidebarStyle: SidebarStyle, ipc: IpcHandle): void {
+function createMainWindow(sidebarStyle: SidebarStyle, icon: string, ipc: IpcHandle): void {
   const window = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 480,
     minHeight: 480,
     show: false,
+    icon,
     ...windowChrome(sidebarStyle),
     webPreferences: {
       preload: join(import.meta.dirname, "../preload/index.cjs"),
@@ -153,6 +161,10 @@ void app.whenReady().then(async () => {
         window.setVibrancy(vibrancyFor(settings.current.sidebarStyle));
       }
     }
+    applyAppIcon(APP_ICON_PATHS[settings.current.appIcon], {
+      dock: app.dock,
+      windows: BrowserWindow.getAllWindows(),
+    });
     installApplicationMenu({
       recentProjects: settings.current.recentProjects,
       showHiddenFiles: settings.current.showHiddenFiles,
@@ -180,10 +192,17 @@ void app.whenReady().then(async () => {
   } else {
     applyDevServerContentSecurityPolicy();
   }
-  createMainWindow(settings.current.sidebarStyle, ipc);
+  const openMainWindow = (handle: IpcHandle) => {
+    createMainWindow(
+      settings.current.sidebarStyle,
+      APP_ICON_PATHS[settings.current.appIcon],
+      handle,
+    );
+  };
+  openMainWindow(ipc);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow(settings.current.sidebarStyle, ipc);
+      openMainWindow(ipc);
     }
   });
 });

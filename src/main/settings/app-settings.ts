@@ -10,6 +10,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme: "system",
   sidebarStyle: "translucent",
   interfaceStyle: "cards",
+  appIcon: "xl",
   sidebarCollapsed: false,
   scrollSync: true,
   vimMode: false,
@@ -24,6 +25,7 @@ const TEX_SOURCES = new Set(["auto", "managed", "custom"]);
 const THEMES = new Set(["system", "dark", "light"]);
 const SIDEBAR_STYLES = new Set(["translucent", "opaque"]);
 const INTERFACE_STYLES = new Set(["cards", "flat"]);
+const APP_ICONS = new Set(["xl", "braces"]);
 const CHANNELS = new Set(["stable", "beta"]);
 const VIEW_MODES = new Set(["source", "split", "preview"]);
 const MAX_RECENT = 10;
@@ -85,6 +87,7 @@ export function parseAppSettings(json: string): AppSettings {
       INTERFACE_STYLES,
       DEFAULT_APP_SETTINGS.interfaceStyle,
     ),
+    appIcon: pick(record.appIcon, APP_ICONS, DEFAULT_APP_SETTINGS.appIcon),
     sidebarCollapsed: record.sidebarCollapsed === true,
     scrollSync: record.scrollSync !== false,
     vimMode: record.vimMode === true,
@@ -107,6 +110,7 @@ export type RendererSettingsPatch = Partial<
     | "theme"
     | "sidebarStyle"
     | "interfaceStyle"
+    | "appIcon"
     | "sidebarCollapsed"
     | "scrollSync"
     | "vimMode"
@@ -137,6 +141,9 @@ export function sanitiseSettingsPatch(patch: unknown): RendererSettingsPatch {
   }
   if ("interfaceStyle" in record) {
     result.interfaceStyle = merged.interfaceStyle;
+  }
+  if ("appIcon" in record) {
+    result.appIcon = merged.appIcon;
   }
   if ("sidebarCollapsed" in record) {
     result.sidebarCollapsed = merged.sidebarCollapsed;

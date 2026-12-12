@@ -13,6 +13,7 @@ const SETTINGS: AppSettings = {
   theme: "system",
   sidebarStyle: "translucent",
   interfaceStyle: "cards",
+  appIcon: "xl",
   sidebarCollapsed: false,
   scrollSync: true,
   vimMode: false,
