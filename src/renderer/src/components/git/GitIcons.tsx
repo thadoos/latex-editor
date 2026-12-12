@@ -36,7 +36,7 @@ export function GitIcon({ name, size = 14, className }: GitIconProps) {
       <path
         fill="none"
         stroke="currentColor"
-        strokeWidth="1.7"
+        strokeWidth={name === "more" ? 3.5 : 1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
         d={PATHS[name]}
