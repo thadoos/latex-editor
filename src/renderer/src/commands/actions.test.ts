@@ -21,6 +21,7 @@ const SETTINGS: AppSettings = {
   editorFontSize: 13,
   updateChannel: "stable",
   recentProjects: [],
+  trustedFolders: [],
   projectLayouts: {},
 };
 

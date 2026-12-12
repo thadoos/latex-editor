@@ -66,6 +66,30 @@ export function SourceControlView() {
     );
   }
 
+  if (state.kind === "untrusted") {
+    return (
+      <div className="scm">
+        {error !== null && <ErrorBanner message={error} />}
+        <GitEmptyState
+          icon="branch"
+          title="Source control is off"
+          hint="This folder's git settings can run programs on your computer. Trust it only if you know where it came from."
+        >
+          <button
+            type="button"
+            className="button button--primary scm-empty__action"
+            disabled={busy}
+            onClick={() => {
+              void git.trust();
+            }}
+          >
+            Trust this folder
+          </button>
+        </GitEmptyState>
+      </div>
+    );
+  }
+
   if (state.kind === "no-repo") {
     return (
       <div className="scm">

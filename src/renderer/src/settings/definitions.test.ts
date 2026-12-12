@@ -16,6 +16,7 @@ const SETTINGS: AppSettings = {
   updateChannel: "beta",
   appIcon: "xl",
   recentProjects: [],
+  trustedFolders: [],
   projectLayouts: {},
 };
 

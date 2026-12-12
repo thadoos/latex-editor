@@ -14,6 +14,7 @@ export type GitApi = Pick<
   LatexAppApi,
   | "gitState"
   | "gitInit"
+  | "gitTrust"
   | "gitStage"
   | "gitUnstage"
   | "gitDiscard"
@@ -168,6 +169,10 @@ export class GitStore {
 
   init(): Promise<boolean> {
     return this.#act(() => this.api.gitInit());
+  }
+
+  trust(): Promise<boolean> {
+    return this.#act(() => this.api.gitTrust());
   }
 
   setCommitDraft(text: string): void {
@@ -386,6 +391,7 @@ export class GitStore {
 
   async #handleExternalChange(): Promise<void> {
     await this.refresh();
+    if (this.#snapshot.state?.kind !== "repo") return;
     await this.#reloadHistory();
     await this.loadRemotes();
     if (this.#snapshot.branches !== null) await this.loadBranches();

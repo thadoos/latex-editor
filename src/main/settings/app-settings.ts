@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, realpath } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AppSettings, ProjectLayout } from "../../shared/api";
 import { clampEditorFontSize, DEFAULT_EDITOR_FONT_SIZE } from "../../shared/zoom";
@@ -18,6 +18,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   editorFontSize: DEFAULT_EDITOR_FONT_SIZE,
   updateChannel: "stable",
   recentProjects: [],
+  trustedFolders: [],
   projectLayouts: {},
 };
 
@@ -98,6 +99,9 @@ export function parseAppSettings(json: string): AppSettings {
       ? record.recentProjects
           .filter((path): path is string => typeof path === "string")
           .slice(0, MAX_RECENT)
+      : [],
+    trustedFolders: Array.isArray(record.trustedFolders)
+      ? record.trustedFolders.filter((path): path is string => typeof path === "string")
       : [],
     projectLayouts: layouts,
   };
@@ -228,6 +232,22 @@ export class AppSettingsStore {
         Object.entries(this.#settings.projectLayouts).filter(([path]) => path !== root),
       ),
     });
+  }
+
+  async isTrustedFolder(root: string): Promise<boolean> {
+    try {
+      const real = await realpath(root);
+      return this.#settings.trustedFolders.includes(real);
+    } catch {
+      return false;
+    }
+  }
+
+  async trustFolder(root: string): Promise<void> {
+    const real = await realpath(root);
+    if (!this.#settings.trustedFolders.includes(real)) {
+      await this.update({ trustedFolders: [...this.#settings.trustedFolders, real] });
+    }
   }
 
   saveLayout(root: string, layout: ProjectLayout): Promise<AppSettings> {

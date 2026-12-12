@@ -154,6 +154,7 @@ const api: LatexAppApi = {
     }),
   gitState: () => ipcRenderer.invoke(IpcChannel.gitState) as Promise<GitState>,
   gitInit: () => ipcRenderer.invoke(IpcChannel.gitInit) as Promise<GitActionResult>,
+  gitTrust: () => ipcRenderer.invoke(IpcChannel.gitTrust) as Promise<GitActionResult>,
   gitStage: (paths) => ipcRenderer.invoke(IpcChannel.gitStage, paths) as Promise<GitActionResult>,
   gitUnstage: (paths) =>
     ipcRenderer.invoke(IpcChannel.gitUnstage, paths) as Promise<GitActionResult>,

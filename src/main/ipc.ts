@@ -14,8 +14,9 @@ import {
 import { IpcChannel, type ProjectInfo } from "../shared/api";
 import { parseDiffTarget, type GitConflictChoice, type GitLogRequest } from "../shared/git";
 import { addBibEntry, resolveBibEntry } from "./bib/bib-add";
+import { canTrustNewProject } from "./git/folder-trust";
 import type { GitService } from "./git/git-service";
-import { openGit, type GitHandle } from "./git/open-git";
+import { ProjectGit } from "./git/project-git";
 import { ProjectSession } from "./project/session";
 import { writeTemplate } from "./project/templates";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
@@ -114,21 +115,21 @@ export function registerIpc({
   backupRoot,
 }: IpcDependencies): IpcHandle {
   let session: ProjectSession | null = null;
-  let git: GitHandle | null = null;
+  let git: ProjectGit | null = null;
   let lastBackup: string | null = null;
 
   const refreshGit = () => {
-    git?.service.refresh();
+    git?.refresh();
   };
 
-  const requireGitHandle = (): GitHandle => {
+  const requireProjectGit = (): ProjectGit => {
     if (git === null) {
       throw new Error("No project is open");
     }
     return git;
   };
 
-  const requireGit = (): GitService => requireGitHandle().service;
+  const requireGit = (): GitService => requireProjectGit().service;
 
   const broadcast = (channel: string, payload: unknown) => {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -217,8 +218,9 @@ export function registerIpc({
       },
       settings.current.showHiddenFiles,
     );
-    git = await openGit(
+    git = await ProjectGit.open(
       root,
+      settings,
       () => {
         broadcast(IpcChannel.gitChanged, null);
       },
@@ -313,7 +315,9 @@ export function registerIpc({
     if (root === null) {
       return null;
     }
+    const trusted = await canTrustNewProject(root);
     await writeTemplate(root, id);
+    if (trusted) await settings.trustFolder(root);
     return openSession(root);
   });
 
@@ -432,16 +436,11 @@ export function registerIpc({
     ),
   );
 
-  handle(IpcChannel.gitState, () => requireGit().state());
+  handle(IpcChannel.gitState, () => requireProjectGit().state());
 
-  handle(IpcChannel.gitInit, async () => {
-    const current = requireGitHandle();
-    const result = await current.service.init();
-    if (result.ok) {
-      await current.watch();
-    }
-    return result;
-  });
+  handle(IpcChannel.gitInit, () => requireProjectGit().init());
+
+  handle(IpcChannel.gitTrust, () => requireProjectGit().trust());
 
   handle(IpcChannel.gitStage, (_event, paths) =>
     requireGit().stage(requireStringArray(paths, "paths")),

@@ -112,6 +112,7 @@ export interface AppSettings {
   readonly editorFontSize: number;
   readonly updateChannel: UpdateChannel;
   readonly recentProjects: readonly string[];
+  readonly trustedFolders: readonly string[];
   readonly projectLayouts: Readonly<Record<string, ProjectLayout>>;
 }
 
@@ -275,6 +276,7 @@ export interface LatexAppApi {
   onWindowButtons(listener: (spaceTaken: boolean) => void): Unsubscribe;
   gitState(): Promise<GitState>;
   gitInit(): Promise<GitActionResult>;
+  gitTrust(): Promise<GitActionResult>;
   gitStage(paths: readonly string[]): Promise<GitActionResult>;
   gitUnstage(paths: readonly string[]): Promise<GitActionResult>;
   gitDiscard(paths: readonly string[]): Promise<GitActionResult>;
@@ -365,6 +367,7 @@ export const IpcChannel = {
   updateSettings: "settings:update",
   gitState: "git:state",
   gitInit: "git:init",
+  gitTrust: "git:trust",
   gitStage: "git:stage",
   gitUnstage: "git:unstage",
   gitDiscard: "git:discard",

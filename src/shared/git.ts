@@ -52,6 +52,7 @@ export interface GitLineChange {
 export type GitState =
   | { readonly kind: "git-missing" }
   | { readonly kind: "no-repo" }
+  | { readonly kind: "untrusted" }
   | { readonly kind: "repo"; readonly status: GitRepoStatus };
 
 export interface GitCommit {

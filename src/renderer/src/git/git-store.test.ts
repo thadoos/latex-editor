@@ -44,6 +44,7 @@ function makeApi(overrides: Partial<GitApi> = {}) {
   const api: GitApi = {
     gitState: vi.fn(() => Promise.resolve(REPO)),
     gitInit: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitTrust: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitStage: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitUnstage: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitDiscard: vi.fn(() => Promise.resolve({ ok: true as const })),
@@ -211,6 +212,34 @@ describe("GitStore", () => {
     await settle();
     expect(api.gitState).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().state).toEqual(REPO);
+  });
+
+  it("trust calls the api then refreshes", async () => {
+    const gitState = vi
+      .fn<GitApi["gitState"]>()
+      .mockResolvedValueOnce({ kind: "untrusted" })
+      .mockResolvedValue(REPO);
+    const { api } = makeApi({ gitState });
+    const store = new GitStore(api, EDITORS);
+    await store.refresh();
+    expect(store.getSnapshot().state).toEqual({ kind: "untrusted" });
+    expect(await store.trust()).toBe(true);
+    expect(api.gitTrust).toHaveBeenCalledOnce();
+    expect(store.getSnapshot().state).toEqual(REPO);
+  });
+
+  it("an external change in an untrusted folder reloads only the state", async () => {
+    const { api, fireChanged } = makeApi({
+      gitState: vi.fn(() => Promise.resolve({ kind: "untrusted" as const })),
+    });
+    const store = new GitStore(api, EDITORS);
+    await store.setSegment("history");
+    vi.mocked(api.gitLog).mockClear();
+    fireChanged();
+    await settle();
+    expect(api.gitRemotes).not.toHaveBeenCalled();
+    expect(api.gitLog).not.toHaveBeenCalled();
+    expect(store.getSnapshot().error).toBeNull();
   });
 
   it("push sets syncing and clears it on success", async () => {

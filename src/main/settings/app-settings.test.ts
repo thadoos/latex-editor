@@ -88,6 +88,7 @@ describe("parseAppSettings", () => {
       editorFontSize: 13,
       updateChannel: "beta",
       recentProjects: ["/a", "/b"],
+      trustedFolders: [],
       projectLayouts: {
         "/a": {
           sidebarWidth: 480,
