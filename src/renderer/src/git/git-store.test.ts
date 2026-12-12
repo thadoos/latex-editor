@@ -16,6 +16,8 @@ const REPO: GitState = {
     upstream: null,
     ahead: 0,
     behind: 0,
+    merging: false,
+    unresolved: 0,
     staged: [],
     unstaged: [],
   },

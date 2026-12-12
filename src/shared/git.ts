@@ -1,10 +1,21 @@
 export type GitChangeKind =
   "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted" | "typechange";
 
+export type GitConflictCode = "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU";
+
+export type GitConflictResolution = "markers" | "choose" | "terminal";
+
+export interface GitConflict {
+  readonly code: GitConflictCode;
+  readonly resolution: GitConflictResolution;
+  readonly markerSize: number;
+}
+
 export interface GitChange {
   readonly path: string;
   readonly originalPath: string | null;
   readonly kind: GitChangeKind;
+  readonly conflict?: GitConflict;
 }
 
 export interface GitRepoStatus {
@@ -13,6 +24,8 @@ export interface GitRepoStatus {
   readonly upstream: string | null;
   readonly ahead: number;
   readonly behind: number;
+  readonly merging: boolean;
+  readonly unresolved: number;
   readonly staged: readonly GitChange[];
   readonly unstaged: readonly GitChange[];
 }

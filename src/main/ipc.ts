@@ -86,6 +86,37 @@ function requireAbsolutePath(value: unknown): string {
   return path;
 }
 
+interface GitHandle {
+  readonly service: GitService;
+  readonly watch: () => Promise<void>;
+  readonly close: () => void;
+}
+
+async function openGit(root: string, notify: () => void): Promise<GitHandle> {
+  const repository = await GitRepository.open(root);
+  const service = new GitService(repository, notify);
+  let watcher: { close(): void } | null = null;
+  let closed = false;
+  const watch = async () => {
+    const dirs = await repository.metadataDirs();
+    if (closed) return;
+    watcher?.close();
+    watcher = watchGitMetadata(dirs, () => {
+      service.refresh();
+    });
+  };
+  await watch();
+  return {
+    service,
+    watch,
+    close: () => {
+      closed = true;
+      watcher?.close();
+      service.close();
+    },
+  };
+}
+
 export interface IpcDependencies {
   readonly isTrustedSender: (contents: WebContents) => boolean;
   readonly texManager: TexManager;
@@ -108,18 +139,20 @@ export function registerIpc({
   onSettingsChanged,
 }: IpcDependencies): IpcHandle {
   let session: ProjectSession | null = null;
-  let git: { readonly service: GitService; readonly close: () => void } | null = null;
+  let git: GitHandle | null = null;
 
   const refreshGit = () => {
     git?.service.refresh();
   };
 
-  const requireGit = (): GitService => {
+  const requireGitHandle = (): GitHandle => {
     if (git === null) {
       throw new Error("No project is open");
     }
-    return git.service;
+    return git;
   };
+
+  const requireGit = (): GitService => requireGitHandle().service;
 
   const broadcast = (channel: string, payload: unknown) => {
     for (const window of BrowserWindow.getAllWindows()) {
@@ -208,19 +241,9 @@ export function registerIpc({
       },
       settings.current.showHiddenFiles,
     );
-    const service = new GitService(await GitRepository.open(root), () => {
+    git = await openGit(root, () => {
       broadcast(IpcChannel.gitChanged, null);
     });
-    const watcher = watchGitMetadata(root, () => {
-      service.refresh();
-    });
-    git = {
-      service,
-      close: () => {
-        watcher.close();
-        service.close();
-      },
-    };
     await settings.addRecentProject(root);
     onSettingsChanged();
     return session.info();
@@ -427,7 +450,14 @@ export function registerIpc({
 
   handle(IpcChannel.gitState, () => requireGit().state());
 
-  handle(IpcChannel.gitInit, () => requireGit().init());
+  handle(IpcChannel.gitInit, async () => {
+    const current = requireGitHandle();
+    const result = await current.service.init();
+    if (result.ok) {
+      await current.watch();
+    }
+    return result;
+  });
 
   handle(IpcChannel.gitStage, (_event, paths) =>
     requireGit().stage(requireStringArray(paths, "paths")),

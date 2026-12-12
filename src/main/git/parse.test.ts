@@ -54,6 +54,31 @@ describe("parseStatusV2", () => {
     expect(result.staged).toEqual([]);
   });
 
+  it("keeps the XY code of unmerged records", () => {
+    const codes = ["DD", "AU", "UD", "UA", "DU", "AA", "UU"];
+    const records = codes.map(
+      (code) => `u ${code} N... 100644 100755 120000 100644 ${H} ${H} ${H} ${code}.tex`,
+    );
+    expect(parseStatusV2(status(...records), "").unmerged).toEqual(
+      codes.map((code) => ({
+        path: `${code}.tex`,
+        code,
+        modes: ["100644", "100755", "120000"],
+      })),
+    );
+  });
+
+  it("counts unmerged records outside the prefix", () => {
+    const unmerged = (path: string) =>
+      `u UU N... 100644 100644 100644 100644 ${H} ${H} ${H} ${path}`;
+    const result = parseStatusV2(
+      status(unmerged("paper/a.tex"), unmerged("other/b.tex")),
+      "paper/",
+    );
+    expect(result.unmerged.map((record) => record.path)).toEqual(["paper/a.tex", "other/b.tex"]);
+    expect(result.unstaged.map((change) => change.path)).toEqual(["a.tex"]);
+  });
+
   it("reports a detached head as no branch", () => {
     expect(parseStatusV2(status("# branch.head (detached)"), "").branch).toBeNull();
   });

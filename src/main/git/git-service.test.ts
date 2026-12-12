@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { makeProject } from "../test-support";
 import { watchGitMetadata } from "./git-watcher";
 import { GitService } from "./git-service";
+import { git, makeMergeRepo, startMerge } from "./merge-fixtures";
 import { GitRepository } from "./repository";
 
 function sleep(ms: number): Promise<void> {
@@ -25,6 +26,27 @@ async function makeService(notify: () => void, debounceMs = 20) {
   execFileSync("git", ["init", "-q"], { cwd: root });
   const service = new GitService(await GitRepository.open(root), notify, debounceMs);
   return { root, service };
+}
+
+async function expectMergeHeadEvent(projectRoot: string, mergeRoot: string): Promise<void> {
+  const repository = await GitRepository.open(projectRoot);
+  const onChange = vi.fn();
+  const watcher = watchGitMetadata(await repository.metadataDirs(), onChange, 30);
+  await drainEvents(onChange);
+  startMerge(mergeRoot);
+  await vi.waitFor(() => {
+    expect(onChange).toHaveBeenCalled();
+  });
+  watcher.close();
+}
+
+async function makeConflictRepo(): Promise<string> {
+  return makeMergeRepo(
+    { "paper/a.tex": "base\n" },
+    { "paper/a.tex": "ours\n" },
+    { "paper/a.tex": "theirs\n" },
+    "paper",
+  );
 }
 
 afterEach(() => {
@@ -87,7 +109,7 @@ describe("watchGitMetadata", () => {
     const root = await makeProject({ "a.tex": "one\n" });
     execFileSync("git", ["init", "-q"], { cwd: root });
     const onChange = vi.fn();
-    const watcher = watchGitMetadata(root, onChange, 30);
+    const watcher = watchGitMetadata([join(root, ".git")], onChange, 30);
     await drainEvents(onChange);
     await mkdir(join(root, ".git", "objects", "zz"), { recursive: true });
     await writeFile(join(root, ".git", "objects", "zz", "blob"), "x");
@@ -100,11 +122,37 @@ describe("watchGitMetadata", () => {
     watcher.close();
   });
 
+  it("treats MERGE_HEAD on its own as a change", async () => {
+    const root = await makeProject({ "a.tex": "one\n" });
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    const onChange = vi.fn();
+    const watcher = watchGitMetadata([join(root, ".git")], onChange, 30);
+    await drainEvents(onChange);
+    await writeFile(join(root, ".git", "MERGE_HEAD"), "x");
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalled();
+    });
+    watcher.close();
+  });
+
   it("is a no-op without a .git folder", async () => {
     const root = await makeProject({ "a.tex": "one\n" });
-    const watcher = watchGitMetadata(root, vi.fn(), 10);
+    const watcher = watchGitMetadata([join(root, ".git")], vi.fn(), 10);
     expect(() => {
       watcher.close();
     }).not.toThrow();
+  });
+
+  it("fires on MERGE_HEAD for a project in a subfolder", async () => {
+    const root = await makeConflictRepo();
+    await expectMergeHeadEvent(join(root, "paper"), root);
+  });
+
+  it("fires on MERGE_HEAD in a linked worktree", async () => {
+    const root = await makeConflictRepo();
+    const linked = join(await makeProject({}), "linked");
+    git(root, "switch", "-q", "--detach");
+    git(root, "worktree", "add", "-q", linked, "main");
+    await expectMergeHeadEvent(linked, linked);
   });
 });

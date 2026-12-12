@@ -3,9 +3,18 @@ import type {
   GitChangeKind,
   GitCommit,
   GitCommitFile,
+  GitConflictCode,
   GitLineChange,
   GitRemote,
 } from "../../shared/git";
+
+const CONFLICT_CODES: readonly GitConflictCode[] = ["DD", "AU", "UD", "UA", "DU", "AA", "UU"];
+
+export interface UnmergedRecord {
+  readonly path: string;
+  readonly code: GitConflictCode;
+  readonly modes: readonly string[];
+}
 
 export interface ParsedStatus {
   readonly branch: string | null;
@@ -15,6 +24,7 @@ export interface ParsedStatus {
   readonly behind: number;
   readonly staged: GitChange[];
   readonly unstaged: GitChange[];
+  readonly unmerged: readonly UnmergedRecord[];
 }
 
 function kindFromLetter(letter: string): GitChangeKind | null {
@@ -70,6 +80,7 @@ export function parseStatusV2(output: string, prefix: string): ParsedStatus {
   const records = output.split("\0");
   const staged: GitChange[] = [];
   const unstaged: GitChange[] = [];
+  const unmerged: UnmergedRecord[] = [];
   let branch: string | null = null;
   let hasCommits = true;
   let upstream: string | null = null;
@@ -98,14 +109,17 @@ export function parseStatusV2(output: string, prefix: string): ParsedStatus {
       collect(fields[1] ?? "", fields[9] ?? "", original, prefix, staged, unstaged);
     } else if (record.startsWith("u ")) {
       const fields = splitFields(record, 11);
-      const change = makeChange(fields[10] ?? "", null, "conflicted", prefix);
+      const path = fields[10] ?? "";
+      const code = CONFLICT_CODES.find((candidate) => candidate === fields[1]);
+      if (code) unmerged.push({ path, code, modes: fields.slice(3, 6) });
+      const change = makeChange(path, null, "conflicted", prefix);
       if (change) unstaged.push(change);
     } else if (record.startsWith("? ")) {
       const change = makeChange(record.slice(2), null, "untracked", prefix);
       if (change) unstaged.push(change);
     }
   }
-  return { branch, hasCommits, upstream, ahead, behind, staged, unstaged };
+  return { branch, hasCommits, upstream, ahead, behind, staged, unstaged, unmerged };
 }
 
 function collect(

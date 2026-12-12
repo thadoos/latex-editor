@@ -1,10 +1,14 @@
 import { readFile, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, sep, win32 } from "node:path";
+import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { DEFAULT_MARKER_SIZE } from "../../shared/conflicts";
 import type {
   GitActionResult,
   GitBranches,
+  GitChange,
   GitCommit,
   GitCommitFile,
+  GitConflict,
+  GitConflictResolution,
   GitDiffSides,
   GitDiffTarget,
   GitLineChange,
@@ -20,6 +24,7 @@ import {
   parseRemotes,
   parseStatusV2,
   type ParsedStatus,
+  type UnmergedRecord,
 } from "./parse";
 import { validateRemoteName, validateRemoteUrl } from "./remote-validation";
 import { runGit, type RunGitResult } from "./run-git";
@@ -29,6 +34,10 @@ export type { GitLogRequest };
 type Blob = { readonly kind: "text"; readonly data: Buffer } | { readonly kind: "large" };
 
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
+const BINARY_PROBE_BYTES = 8000;
+const SUBMODULE_MODE = "160000";
+const SYMLINK_MODE = "120000";
+const MARKER_MERGE_VALUES = new Set(["unspecified", "set", "text", "union"]);
 const LOG_FORMAT = "--format=%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1e";
 const NO_REMOTE_MESSAGE = "No remote configured.";
 const LOCAL_REF_PREFIX = "refs/heads/";
@@ -102,6 +111,26 @@ function outputText(result: RunGitResult): string {
   return result.stderr.trim() || result.stdout.toString("utf8").trim();
 }
 
+function outputLine(result: RunGitResult): string {
+  return result.stdout.toString("utf8").replace(/\r?\n$/, "");
+}
+
+function parseAttributes(output: string): Map<string, Map<string, string>> {
+  const fields = output.split("\0");
+  const attributes = new Map<string, Map<string, string>>();
+  for (let index = 0; index + 2 < fields.length; index += 3) {
+    const [path = "", name = "", value = ""] = fields.slice(index, index + 3);
+    const values = attributes.get(path) ?? new Map<string, string>();
+    attributes.set(path, values.set(name, value));
+  }
+  return attributes;
+}
+
+function markerSizeFrom(value: string | undefined): number {
+  const size = Number(value);
+  return Number.isInteger(size) && size > 0 ? size : DEFAULT_MARKER_SIZE;
+}
+
 export class GitRepository {
   readonly #root: string;
   #tail: Promise<void> = Promise.resolve();
@@ -116,6 +145,10 @@ export class GitRepository {
 
   state(): Promise<GitState> {
     return this.#enqueue(() => this.#readState());
+  }
+
+  metadataDirs(): Promise<string[]> {
+    return this.#enqueue(() => this.#metadataDirs());
   }
 
   init(): Promise<GitActionResult> {
@@ -213,10 +246,10 @@ export class GitRepository {
 
   #git(
     args: readonly string[],
-    options: { input?: string; readOnly?: boolean; network?: boolean } = {},
+    options: { cwd?: string; input?: string; readOnly?: boolean; network?: boolean } = {},
   ) {
     return runGit({
-      cwd: this.#root,
+      cwd: options.cwd ?? this.#root,
       args: ["--literal-pathspecs", ...args],
       readOnly: options.readOnly ?? false,
       network: options.network ?? false,
@@ -493,12 +526,95 @@ export class GitRepository {
         { readOnly: true },
       );
       if (result.exitCode !== 0) return { kind: "no-repo" };
-      const parsed = parseStatusV2(result.stdout.toString("utf8"), prefix);
-      return { kind: "repo", status: parsed };
+      const { unmerged, unstaged, ...parsed } = parseStatusV2(
+        result.stdout.toString("utf8"),
+        prefix,
+      );
+      return {
+        kind: "repo",
+        status: {
+          ...parsed,
+          merging: await this.#isMerging(),
+          unresolved: unmerged.length,
+          unstaged: await this.#describeConflicts(outputLine(top), prefix, unstaged, unmerged),
+        },
+      };
     } catch (error) {
       if (isMissingGit(error)) return { kind: "git-missing" };
       throw error;
     }
+  }
+
+  async #isMerging(): Promise<boolean> {
+    const result = await this.#git(["rev-parse", "-q", "--verify", "MERGE_HEAD"], {
+      readOnly: true,
+    });
+    return result.exitCode === 0;
+  }
+
+  async #metadataDirs(): Promise<string[]> {
+    try {
+      const result = await this.#git(["rev-parse", "--git-dir", "--git-common-dir"], {
+        readOnly: true,
+      });
+      if (result.exitCode !== 0) return [];
+      const dirs = outputLine(result).split(/\r?\n/);
+      return [...new Set(dirs.map((dir) => resolve(this.#root, dir)))];
+    } catch (error) {
+      if (isMissingGit(error)) return [];
+      throw error;
+    }
+  }
+
+  async #describeConflicts(
+    top: string,
+    prefix: string,
+    changes: readonly GitChange[],
+    unmerged: readonly UnmergedRecord[],
+  ): Promise<readonly GitChange[]> {
+    if (unmerged.length === 0) return changes;
+    const records = new Map(unmerged.map((record) => [record.path, record]));
+    const result = await this.#git(
+      ["check-attr", "-z", "--stdin", "merge", "conflict-marker-size"],
+      { cwd: top, input: unmerged.map((record) => `${record.path}\0`).join(""), readOnly: true },
+    );
+    const attributes = parseAttributes(result.stdout.toString("utf8"));
+    const described: GitChange[] = [];
+    for (const change of changes) {
+      const record =
+        change.kind === "conflicted" ? records.get(`${prefix}${change.path}`) : undefined;
+      if (record === undefined) {
+        described.push(change);
+        continue;
+      }
+      const values = attributes.get(record.path);
+      const conflict: GitConflict = {
+        code: record.code,
+        resolution: await this.#resolution(top, record, values?.get("merge") ?? "unspecified"),
+        markerSize: markerSizeFrom(values?.get("conflict-marker-size")),
+      };
+      described.push({ ...change, conflict });
+    }
+    return described;
+  }
+
+  async #resolution(
+    top: string,
+    record: UnmergedRecord,
+    mergeAttribute: string,
+  ): Promise<GitConflictResolution> {
+    if (record.modes.includes(SUBMODULE_MODE)) return "terminal";
+    const bothSidesHaveContent = record.code === "UU" || record.code === "AA";
+    if (!bothSidesHaveContent || record.modes.includes(SYMLINK_MODE)) return "choose";
+    if (!MARKER_MERGE_VALUES.has(mergeAttribute)) return "choose";
+    for (const stage of [2, 3]) {
+      const blob = await this.#git(["cat-file", "blob", `:${String(stage)}:${record.path}`], {
+        cwd: top,
+        readOnly: true,
+      });
+      if (blob.stdout.subarray(0, BINARY_PROBE_BYTES).includes(0)) return "choose";
+    }
+    return "markers";
   }
 
   async #unstage(paths: readonly string[]): Promise<GitActionResult> {
@@ -615,7 +731,8 @@ export class GitRepository {
         : emptyBlob();
       modified = await this.#gitBlob(`:./${target.path}`);
     } else if (target.kind === "working") {
-      original = await this.#gitBlob(`:./${originalPath}`);
+      const stage = (await this.#isUnmerged(originalPath)) ? "2:" : "";
+      original = await this.#gitBlob(`:${stage}./${originalPath}`);
       modified = await this.#workingBlob(target.path);
     } else {
       const parent = await this.#git(["rev-parse", "--verify", "-q", `${target.hash}^`], {
@@ -639,6 +756,11 @@ export class GitRepository {
       binary: false,
       tooLarge: false,
     };
+  }
+
+  async #isUnmerged(path: string): Promise<boolean> {
+    const result = await this.#git(["ls-files", "-u", "-z", "--", path], { readOnly: true });
+    return result.stdout.length > 0;
   }
 
   async #gitBlob(spec: string): Promise<Blob> {
