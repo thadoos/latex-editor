@@ -170,6 +170,7 @@ void app.whenReady().then(async () => {
     settings,
     updater: () => updater,
     onSettingsChanged: applySettings,
+    backupRoot: join(app.getPath("userData"), "backups"),
   });
   applySettings();
   updater.start();

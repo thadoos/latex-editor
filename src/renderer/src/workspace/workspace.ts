@@ -744,8 +744,17 @@ export class Workspace {
   }
 
   async keepMine(path: string): Promise<void> {
+    const result = await this.#guard(() => this.api.backupFile(path));
+    if (result === null || !this.#snapshot.conflictPaths.has(path)) {
+      return;
+    }
+    if (result.value === null) {
+      this.#savedText.delete(path);
+    } else {
+      this.#savedText.set(path, result.value);
+    }
+    this.#setDirty(path, true);
     this.#setConflict(path, false);
-    this.#savedText.delete(path);
     this.#saver.schedule(path);
     await this.#saver.flush(path);
   }

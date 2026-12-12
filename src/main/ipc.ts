@@ -91,6 +91,7 @@ export interface IpcDependencies {
   readonly settings: AppSettingsStore;
   readonly updater: () => Updater;
   readonly onSettingsChanged: () => void;
+  readonly backupRoot: string;
 }
 
 export interface IpcHandle {
@@ -105,6 +106,7 @@ export function registerIpc({
   settings,
   updater,
   onSettingsChanged,
+  backupRoot,
 }: IpcDependencies): IpcHandle {
   let session: ProjectSession | null = null;
   let git: GitHandle | null = null;
@@ -366,6 +368,10 @@ export function registerIpc({
       requireString(content, "content"),
       baseText === null ? null : requireString(baseText, "baseText"),
     ),
+  );
+
+  handle(IpcChannel.backupFile, (_event, path) =>
+    requireSession().backupFile(requireString(path, "path"), backupRoot),
   );
 
   handle(IpcChannel.resolveBibEntry, async (_event, input) => {

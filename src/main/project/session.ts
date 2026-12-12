@@ -12,6 +12,7 @@ import type {
   TextSearchResults,
 } from "../../shared/api";
 import { isEditable } from "../../shared/file-types";
+import { createBackup } from "../backup";
 import { Compiler } from "../compile/compiler";
 import { CompileScheduler } from "../compile/scheduler";
 import { forwardSearch, inverseSearch, type SourceLocation } from "../compile/synctex";
@@ -22,16 +23,16 @@ import { findPackageForFile, installPackage } from "../tex/tlmgr";
 import { parseBib, type ParsedBibEntry } from "./bib-parser";
 import { BUILD_DIR_NAME, SETTINGS_FILE_NAME } from "./ignore";
 import { createEntry, importEntries, type EntryKind } from "./file-ops";
-import { resolveRealProjectPath } from "./paths";
+import { resolveRealProjectPath, toProjectRelative } from "./paths";
 import { buildProjectIndex } from "./project-index";
 import { DEFAULT_SETTINGS, readProjectSettings, type ProjectSettings } from "./settings";
 import { searchText } from "./text-search";
 import {
+  decodeText,
   DEFAULT_TEXT_FORMAT,
   encodeText,
   readTextFile,
   writeFileAtomic,
-  type DecodedText,
   type TextFormat,
 } from "./text-files";
 import { filterHiddenEntries, listDirectories, listFiles, readProjectTree } from "./tree";
@@ -56,9 +57,9 @@ function hashOf(text: string | Uint8Array): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-async function readExistingTextFile(path: string): Promise<DecodedText | null> {
+async function readExistingFile(path: string): Promise<Buffer | null> {
   try {
-    return await readTextFile(path);
+    return await readFile(path);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return null;
@@ -169,7 +170,8 @@ export class ProjectSession {
     baseText: string | null,
   ): Promise<SaveResult> {
     const absolute = await resolveRealProjectPath(this.root, relativePath);
-    const disk = await readExistingTextFile(absolute);
+    const bytes = await readExistingFile(absolute);
+    const disk = bytes === null ? null : decodeText(bytes);
     if (baseText !== null && disk?.text !== baseText && disk?.text !== text) {
       return "conflict";
     }
@@ -178,6 +180,17 @@ export class ProjectSession {
     this.#knownFiles.set(relativePath, { format, hash: hashOf(text) });
     await writeFileAtomic(absolute, encodeText(text, format));
     return "saved";
+  }
+
+  async backupFile(relativePath: string, backupRoot: string): Promise<string | null> {
+    const absolute = await resolveRealProjectPath(this.root, relativePath);
+    const data = await readExistingFile(absolute);
+    if (data === null) {
+      return null;
+    }
+    const path = toProjectRelative(this.root, absolute);
+    await createBackup(backupRoot, "keep-mine", [{ path, area: "files", data }]);
+    return decodeText(data).text;
   }
 
   setActiveFile(relativePath: string | null): void {

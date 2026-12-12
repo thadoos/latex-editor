@@ -1,5 +1,5 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeProject } from "../test-support";
@@ -125,5 +125,30 @@ describe("ProjectSession hidden files", () => {
 
     session.setShowHiddenFiles(true);
     expect(names(session.info().tree)).toEqual([".gitignore", "main.tex"]);
+  });
+});
+
+describe("ProjectSession backups", () => {
+  it("backupFile copies the disk bytes, CRLF included, and returns decoded text", async () => {
+    const { root, session } = await openProject({ "chapters/one.tex": "a\r\nb\r\n" });
+    const backupRoot = join(root, "..", `${basename(root)}-backups`);
+
+    try {
+      await expect(session.backupFile("chapters/one.tex", backupRoot)).resolves.toBe("a\nb\n");
+
+      const [folder = ""] = await readdir(backupRoot);
+      await expect(
+        readFile(join(backupRoot, folder, "files", "chapters", "one.tex"), "utf8"),
+      ).resolves.toBe("a\r\nb\r\n");
+    } finally {
+      await rm(backupRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("backupFile returns null for a missing file", async () => {
+    const { root, session } = await openProject({});
+
+    await expect(session.backupFile("gone.tex", join(root, "backups"))).resolves.toBeNull();
+    await expect(readdir(root)).resolves.toEqual([]);
   });
 });

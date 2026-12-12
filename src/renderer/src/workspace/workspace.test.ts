@@ -70,6 +70,9 @@ async function openWorkspace(
       return Promise.resolve("saved");
     },
   );
+  const backupFile = vi.fn((path: string): Promise<string | null> =>
+    Promise.resolve(disk.get(path) ?? null),
+  );
   const unsubscribe = () => () => undefined;
   const installUpdate = vi.fn();
   const requestCompile = vi.fn();
@@ -111,6 +114,7 @@ async function openWorkspace(
     createProject: () => Promise.resolve(PROJECT),
     readFile: (path: string) => Promise.resolve(disk.get(path)),
     writeFile,
+    backupFile,
     readIndex: () => Promise.resolve(null),
     resolveBibEntry: () => Promise.resolve({ ok: false, kind: "unrecognized", message: "" }),
     addBibEntry: () => Promise.resolve({ ok: true, key: "key" }),
@@ -130,6 +134,7 @@ async function openWorkspace(
     view,
     disk,
     writeFile,
+    backupFile,
     installUpdate,
     requestCompile,
     text: () => view.state.doc.toString(),
@@ -398,6 +403,87 @@ describe("Workspace external changes", () => {
 
     expect(editor.disk.get(PATH)).toBe("mine one");
     expect(editor.conflicts()).toEqual([]);
+  });
+
+  async function openConflicted() {
+    const editor = await openWorkspace();
+    editor.type("mine ");
+    await editor.changeOnDisk("external");
+    return editor;
+  }
+
+  it("keep my version backs up the disk text before overwriting", async () => {
+    const editor = await openConflicted();
+    const backedUp: (string | undefined)[] = [];
+    editor.backupFile.mockImplementation((path) => {
+      backedUp.push(editor.disk.get(path));
+      return Promise.resolve(editor.disk.get(path) ?? null);
+    });
+
+    await editor.workspace.keepMine(PATH);
+
+    expect(backedUp).toEqual(["external"]);
+    expect(editor.backupFile.mock.invocationCallOrder[0]).toBeLessThan(
+      editor.writeFile.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(editor.writeFile).toHaveBeenLastCalledWith(PATH, "mine one", "external");
+    expect(editor.disk.get(PATH)).toBe("mine one");
+  });
+
+  it("keep my version does nothing when the backup fails", async () => {
+    const editor = await openConflicted();
+    editor.backupFile.mockRejectedValue(new Error("disk full"));
+
+    await editor.workspace.keepMine(PATH);
+    await editor.autosave();
+
+    expect(editor.writeFile).not.toHaveBeenCalled();
+    expect(editor.disk.get(PATH)).toBe("external");
+    expect(editor.text()).toBe("mine one");
+    expect(editor.conflicts()).toEqual([PATH]);
+    expect(editor.workspace.getSnapshot().error).toContain("disk full");
+  });
+
+  it("keep my version does not overwrite a newer disk change", async () => {
+    const editor = await openConflicted();
+    editor.backupFile.mockImplementation((path) => {
+      const backedUp = editor.disk.get(path) ?? null;
+      editor.disk.set(path, "newer");
+      return Promise.resolve(backedUp);
+    });
+
+    await editor.workspace.keepMine(PATH);
+
+    expect(editor.disk.get(PATH)).toBe("newer");
+    expect(editor.text()).toBe("mine one");
+    expect(editor.conflicts()).toEqual([PATH]);
+  });
+
+  it("keep my version leaves a buffer reloaded during the backup alone", async () => {
+    const editor = await openConflicted();
+    editor.backupFile.mockImplementation(async (path) => {
+      await editor.workspace.reloadFromDisk(path);
+      return editor.disk.get(path) ?? null;
+    });
+
+    await editor.workspace.keepMine(PATH);
+
+    expect(editor.writeFile).not.toHaveBeenCalled();
+    expect(editor.text()).toBe("external");
+  });
+
+  it("a terminal merge over unsaved edits keeps both texts", async () => {
+    const merged = "<<<<<<< HEAD\none\n=======\ntheirs\n>>>>>>> other\n";
+    const editor = await openWorkspace();
+    editor.type("mine ");
+
+    await editor.changeOnDisk(merged);
+
+    expect(editor.conflicts()).toEqual([PATH]);
+    expect(editor.text()).toBe("mine one");
+    await editor.workspace.keepMine(PATH);
+    await expect(editor.backupFile.mock.results[0]?.value).resolves.toBe(merged);
+    expect(editor.disk.get(PATH)).toBe("mine one");
   });
 
   it("discards the buffer when the user reloads from disk", async () => {

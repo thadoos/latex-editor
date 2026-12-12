@@ -57,6 +57,7 @@ const api: LatexAppApi = {
   readFile: (path) => ipcRenderer.invoke(IpcChannel.readFile, path) as Promise<string>,
   writeFile: (path, content, baseText) =>
     ipcRenderer.invoke(IpcChannel.writeFile, path, content, baseText) as Promise<SaveResult>,
+  backupFile: (path) => ipcRenderer.invoke(IpcChannel.backupFile, path) as Promise<string | null>,
   setActiveFile: (path) => {
     ipcRenderer.send(IpcChannel.setActiveFile, path);
   },

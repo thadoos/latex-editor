@@ -230,6 +230,7 @@ export interface LatexAppApi {
   onFileHistoryRequested(listener: (path: string) => void): Unsubscribe;
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string, baseText: string | null): Promise<SaveResult>;
+  backupFile(path: string): Promise<string | null>;
   setActiveFile(path: string | null): void;
   requestCompile(options?: { readonly force: boolean }): void;
   readPdf(): Promise<PreviewDocument | null>;
@@ -320,6 +321,7 @@ export const IpcChannel = {
   createEntry: "file:create",
   importFiles: "file:import",
   writeFile: "file:write",
+  backupFile: "file:backup",
   setActiveFile: "file:set-active",
   requestCompile: "compile:request",
   readPdf: "compile:read-pdf",
