@@ -532,7 +532,7 @@ export class GitRepository {
 
   async #stageRefusal(paths: readonly string[]): Promise<string | null> {
     const unmerged = await this.#unmerged(paths);
-    const resolved = await this.#resolved(paths);
+    const resolved = (await this.#isMerging()) ? await this.#resolved(paths) : [];
     if (unmerged.length === 0 && resolved.length === 0) return null;
     const top = await this.#top();
     const prefix = await this.#prefix();
@@ -544,7 +544,8 @@ export class GitRepository {
       for (const record of unmerged) {
         const mergeAttribute =
           attributes === null ? null : (attributes.get(record.path)?.get("merge") ?? "unspecified");
-        if ((await this.#resolution(top, record, mergeAttribute)) !== "markers") {
+        const resolution = await this.#resolution(top, record, mergeAttribute);
+        if (resolution !== "markers" || (await this.#workingBytes(top, record.path)) === null) {
           return `Choose a version of ${projectPath(prefix, record.path)} first.`;
         }
       }
@@ -552,6 +553,16 @@ export class GitRepository {
     const candidates = [...new Set([...unmerged.map((record) => record.path), ...resolved])];
     const marked = await this.#markedFile(top, candidates, "worktree");
     return marked === null ? null : `${projectPath(prefix, marked)} still has conflict markers.`;
+  }
+
+  async #expandedCount(paths: readonly string[]): Promise<number> {
+    if (paths.length > 1) return paths.length;
+    const result = await this.#git(
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...paths],
+      { readOnly: true },
+    );
+    if (result.exitCode !== 0) throw new Error(outputText(result) || "Git command failed");
+    return new Set(result.stdout.toString("utf8").split("\0").filter(Boolean)).size;
   }
 
   async #conflictedTarget(paths: readonly string[]): Promise<string | null> {
@@ -627,7 +638,10 @@ export class GitRepository {
   }
 
   async #indexBytes(top: string, path: string): Promise<Buffer | null> {
-    const result = await this.#git(["cat-file", "blob", `:${path}`], { cwd: top, readOnly: true });
+    const result = await this.#git(["cat-file", "blob", `:0:${path}`], {
+      cwd: top,
+      readOnly: true,
+    });
     return result.exitCode === 0 ? result.stdout : null;
   }
 
@@ -761,7 +775,7 @@ export class GitRepository {
     if (paths.length === 0) return { ok: true };
     try {
       this.#assertPaths(paths);
-      if (paths.length > 1 && (await this.#isMerging())) {
+      if ((await this.#isMerging()) && (await this.#expandedCount(paths)) > 1) {
         return { ok: false, message: MERGING_MESSAGE };
       }
       const conflicted = await this.#conflictedTarget(paths);

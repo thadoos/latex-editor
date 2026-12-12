@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitActionResult, GitChange } from "../../shared/git";
@@ -242,6 +242,15 @@ describe("GitRepository merge guards", () => {
     await expectRefused(root, (repo) => repo.discard(["clean.tex", "a.tex"]), MERGING);
   });
 
+  it("discarding a folder or the whole project is refused during a merge", async () => {
+    const root = await mergeOneConflict("paper");
+    await writeFile(join(root, "paper", "clean.tex"), "edited\n");
+    await writeFile(join(root, "paper", "new.tex"), "untracked\n");
+    await expectRefused(root, (repo) => repo.discard(["paper"]), MERGING);
+    await expectRefused(root, (repo) => repo.discard(["."]), MERGING);
+    await expectRefused(root, (repo) => repo.discard(["."]), MERGING, join(root, "paper"));
+  });
+
   it("discard and unstage are refused on a conflicted file", async () => {
     const merged = await mergeOneConflict();
     const conflicted = "a.tex is conflicted. Resolve it instead.";
@@ -249,7 +258,6 @@ describe("GitRepository merge guards", () => {
     const nested = await mergeOneConflict("paper");
     const project = join(nested, "paper");
     await expectRefused(nested, (repo) => repo.discard(["a.tex"]), conflicted, project);
-    await expectRefused(nested, (repo) => repo.discard(["."]), conflicted, project);
     const popped = await popConflict();
     await expectRefused(popped, (repo) => repo.discard(["a.tex"]), conflicted);
     await expectRefused(popped, (repo) => repo.unstage(["a.tex"]), conflicted);
@@ -274,6 +282,49 @@ describe("GitRepository merge guards", () => {
     await writeFile(join(root, "a.tex"), `resolved\n${MARKED}`);
     await expectRefused(root, (repo) => repo.stage(["a.tex"]), marked);
     await expectRefused(root, (repo) => repo.stageAll(), marked);
+  });
+
+  it("stage and commit refuse markers in a project subfolder", async () => {
+    const root = await mergeOneConflict("paper");
+    const project = join(root, "paper");
+    const marked = "a.tex still has conflict markers.";
+    await expectRefused(root, (repo) => repo.stage(["a.tex"]), marked, project);
+    await expectRefused(root, (repo) => repo.stageAll(), marked, project);
+    git(root, "add", "paper/a.tex");
+    await expectRefused(root, (repo) => repo.commit("merge"), marked, project);
+  });
+
+  it("stage refuses a marker conflict deleted from the worktree", async () => {
+    const root = await mergeOneConflict();
+    await rm(join(root, "a.tex"));
+    const choose = "Choose a version of a.tex first.";
+    await expectRefused(root, (repo) => repo.stage(["a.tex"]), choose);
+    await expectRefused(root, (repo) => repo.stageAll(), choose);
+  });
+
+  it("commit refuses markers in a file named like an index stage", async () => {
+    const root = await makeMergeRepo(
+      { "2:x.tex": "base\n" },
+      { "2:x.tex": "ours\n" },
+      { "2:x.tex": "theirs\n" },
+    );
+    startMerge(root);
+    git(root, "add", "--", "2:x.tex");
+    await expectRefused(
+      root,
+      (repo) => repo.commit("merge"),
+      "2:x.tex still has conflict markers.",
+    );
+  });
+
+  it("previously resolved files are only scanned at stage while merging", async () => {
+    const root = await mergeOneConflict();
+    const repo = await GitRepository.open(root);
+    await writeFile(join(root, "a.tex"), "resolved\n");
+    expect(await repo.stageAll()).toEqual({ ok: true });
+    expect(await repo.commit("merge")).toEqual({ ok: true });
+    await writeFile(join(root, "a.tex"), MARKED);
+    expect(await repo.stage(["a.tex"])).toEqual({ ok: true });
   });
 
   it("stage refuses markers in a CRLF file", async () => {
