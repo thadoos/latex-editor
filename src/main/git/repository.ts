@@ -1,5 +1,5 @@
-import { lstat, readFile, readlink, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { appendFile, lstat, mkdir, readFile, readlink, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { conflictChoices, DEFAULT_MARKER_SIZE, hasConflictMarkers } from "../../shared/conflicts";
 import type {
   GitActionResult,
@@ -19,6 +19,7 @@ import type {
   GitState,
 } from "../../shared/git";
 import { createBackup, type BackupEntry } from "../backup";
+import { BUILD_DIR_NAME } from "../project/ignore";
 import { decodeText } from "../project/text-files";
 import {
   IDENTITY_MARKERS,
@@ -235,7 +236,15 @@ export class GitRepository {
   }
 
   init(): Promise<GitActionResult> {
-    return this.#enqueue(() => this.#action(["init", "-q"]));
+    return this.#enqueue(async () => {
+      const result = await this.#action(["init", "-q"]);
+      if (result.ok) await this.#excludeBuildDir();
+      return result;
+    });
+  }
+
+  excludeBuildDir(): Promise<void> {
+    return this.#enqueue(() => this.#excludeBuildDir());
   }
 
   stage(paths: readonly string[]): Promise<GitActionResult> {
@@ -350,6 +359,30 @@ export class GitRepository {
       network: options.network ?? false,
       ...(options.input === undefined ? {} : { input: options.input }),
     });
+  }
+
+  async #excludeBuildDir(): Promise<void> {
+    try {
+      const result = await this.#git(["rev-parse", "--git-path", "info/exclude"], {
+        readOnly: true,
+      });
+      if (result.exitCode !== 0) return;
+      const location = resolve(this.#root, outputLine(result));
+      const line = `${BUILD_DIR_NAME}/`;
+      let content = "";
+      try {
+        if ((await lstat(location)).isSymbolicLink()) return;
+        content = await readFile(location, "utf8");
+      } catch (error) {
+        if (!isMissingFile(error)) return;
+      }
+      if (content.split(/\r?\n/).includes(line)) return;
+      await mkdir(dirname(location), { recursive: true });
+      const separator = content === "" || content.endsWith("\n") ? "" : "\n";
+      await appendFile(location, `${separator}${line}\n`);
+    } catch {
+      return;
+    }
   }
 
   async #action(args: readonly string[]): Promise<GitActionResult> {

@@ -14,6 +14,7 @@ export async function openGit(
   options: GitRepositoryOptions = {},
 ): Promise<GitHandle> {
   const repository = await GitRepository.open(root, options);
+  await repository.excludeBuildDir();
   const service = new GitService(repository, notify);
   let watcher: { close(): void } | null = null;
   let closed = false;
