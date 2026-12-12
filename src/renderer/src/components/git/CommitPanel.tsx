@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import type { GitChange } from "../../../../shared/git";
 import { useGit, useGitSnapshot } from "../../git/git-context";
 import { useWorkspace } from "../../workspace/workspace-context";
-import { useModalFocus } from "../use-modal-focus";
+import { Modal } from "../Modal";
 import { canCommit, splitPath, statusLabel, statusLetter } from "./change-format";
 import {
   STAGED_PREVIEW_LIMIT,
@@ -12,8 +12,6 @@ import {
   summaryTooLong,
 } from "./commit-format";
 import { GitIcon } from "./GitIcons";
-
-const FOCUSABLE = "button:not(:disabled), textarea:not(:disabled), [href], input:not(:disabled)";
 
 interface CommitPanelProps {
   readonly staged: readonly GitChange[];
@@ -48,14 +46,11 @@ export function CommitPanel({ staged, onClose }: CommitPanelProps) {
     onClose();
   };
 
-  const panelRef = useModalFocus(close);
-
   useEffect(() => {
     const element = textareaRef.current;
     if (element === null) {
       return;
     }
-    element.focus();
     const end = element.value.length;
     element.setSelectionRange(end, end);
     element.scrollTop = element.scrollHeight;
@@ -96,26 +91,6 @@ export function CommitPanel({ staged, onClose }: CommitPanelProps) {
     }
   };
 
-  const trapTab = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab") {
-      return;
-    }
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE));
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (first === undefined || last === undefined) {
-      return;
-    }
-    const active = document.activeElement;
-    if (event.shiftKey && (active === first || active === event.currentTarget)) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
   const onTextKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) {
       return;
@@ -127,106 +102,94 @@ export function CommitPanel({ staged, onClose }: CommitPanelProps) {
   };
 
   return (
-    <div
-      className="search-overlay"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          event.preventDefault();
-          close();
-        }
-      }}
+    <Modal
+      placement="top"
+      panelClassName="search-panel commit-panel"
+      labelledBy={titleId}
+      onClose={close}
+      initialFocusRef={textareaRef}
     >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="search-panel commit-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onKeyDown={trapTab}
-      >
-        <div className="search-panel__header">
-          <h2 id={titleId} className="search-panel__title">
-            {commitPanelTitle(stagedCount)}
-          </h2>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Close commit panel"
-            tabIndex={-1}
-            onClick={close}
-          >
-            ✕
-          </button>
-        </div>
-        <div className="commit-panel__body">
-          <textarea
-            ref={textareaRef}
-            className="commit-panel__message"
-            rows={3}
-            value={commitDraft}
-            placeholder="Message (first line is the summary)"
-            aria-label="Commit message"
-            aria-describedby={longSummary ? hintId : undefined}
-            readOnly={running}
-            spellCheck
-            onChange={(event) => {
-              git.setCommitDraft(event.target.value);
-              setNotice(null);
-            }}
-            onKeyDown={onTextKeyDown}
-          />
-          {longSummary && (
-            <p id={hintId} className="commit-panel__hint">
-              Summary line is over {SUMMARY_SOFT_LIMIT} characters. Consider shortening it.
-            </p>
-          )}
-          {(notice ?? shownError) !== null && (
-            <p className="commit-panel__error" role="alert">
-              {notice ?? shownError}
-            </p>
-          )}
-          <ul className="commit-panel__files" aria-label="Staged files">
-            {summary.shown.map((change) => {
-              const { name, dir } = splitPath(change.path);
-              return (
-                <li
-                  key={`${change.originalPath ?? ""}>${change.path}`}
-                  className="commit-panel__file"
-                >
-                  <span
-                    className={`scm-badge scm-badge--${change.kind}`}
-                    title={statusLabel(change.kind)}
-                    aria-label={statusLabel(change.kind)}
-                  >
-                    {statusLetter(change.kind)}
-                  </span>
-                  <span className="commit-panel__name">{name}</span>
-                  {dir !== "" && <span className="commit-panel__dir">{dir}</span>}
-                </li>
-              );
-            })}
-            {summary.more > 0 && <li className="commit-panel__more">+{summary.more} more</li>}
-          </ul>
-        </div>
-        <div className="commit-panel__footer">
-          <button type="button" className="text-button" disabled={running} onClick={close}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="button button--primary commit-panel__commit"
-            disabled={!ready}
-            onClick={() => {
-              void submit();
-            }}
-          >
-            {running ? <GitIcon name="spinner" className="scm-spin" /> : null}
-            Commit
-            <span className="commit-panel__shortcut">{shortcut}</span>
-          </button>
-        </div>
+      <div className="search-panel__header">
+        <h2 id={titleId} className="search-panel__title">
+          {commitPanelTitle(stagedCount)}
+        </h2>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Close commit panel"
+          tabIndex={-1}
+          onClick={close}
+        >
+          ✕
+        </button>
       </div>
-    </div>
+      <div className="commit-panel__body">
+        <textarea
+          ref={textareaRef}
+          className="commit-panel__message"
+          rows={3}
+          value={commitDraft}
+          placeholder="Message (first line is the summary)"
+          aria-label="Commit message"
+          aria-describedby={longSummary ? hintId : undefined}
+          readOnly={running}
+          spellCheck
+          onChange={(event) => {
+            git.setCommitDraft(event.target.value);
+            setNotice(null);
+          }}
+          onKeyDown={onTextKeyDown}
+        />
+        {longSummary && (
+          <p id={hintId} className="commit-panel__hint">
+            Summary line is over {SUMMARY_SOFT_LIMIT} characters. Consider shortening it.
+          </p>
+        )}
+        {(notice ?? shownError) !== null && (
+          <p className="commit-panel__error" role="alert">
+            {notice ?? shownError}
+          </p>
+        )}
+        <ul className="commit-panel__files" aria-label="Staged files">
+          {summary.shown.map((change) => {
+            const { name, dir } = splitPath(change.path);
+            return (
+              <li
+                key={`${change.originalPath ?? ""}>${change.path}`}
+                className="commit-panel__file"
+              >
+                <span
+                  className={`scm-badge scm-badge--${change.kind}`}
+                  title={statusLabel(change.kind)}
+                  aria-label={statusLabel(change.kind)}
+                >
+                  {statusLetter(change.kind)}
+                </span>
+                <span className="commit-panel__name">{name}</span>
+                {dir !== "" && <span className="commit-panel__dir">{dir}</span>}
+              </li>
+            );
+          })}
+          {summary.more > 0 && <li className="commit-panel__more">+{summary.more} more</li>}
+        </ul>
+      </div>
+      <div className="commit-panel__footer">
+        <button type="button" className="text-button" disabled={running} onClick={close}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="button button--primary commit-panel__commit"
+          disabled={!ready}
+          onClick={() => {
+            void submit();
+          }}
+        >
+          {running ? <GitIcon name="spinner" className="scm-spin" /> : null}
+          Commit
+          <span className="commit-panel__shortcut">{shortcut}</span>
+        </button>
+      </div>
+    </Modal>
   );
 }
