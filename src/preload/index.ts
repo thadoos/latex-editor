@@ -148,6 +148,10 @@ const api: LatexAppApi = {
     subscribe(IpcChannel.texStatus, (payload) => {
       listener(payload as TexStatus);
     }),
+  onWindowButtons: (listener) =>
+    subscribe(IpcChannel.windowButtons, (payload) => {
+      listener(payload as boolean);
+    }),
   gitState: () => ipcRenderer.invoke(IpcChannel.gitState) as Promise<GitState>,
   gitInit: () => ipcRenderer.invoke(IpcChannel.gitInit) as Promise<GitActionResult>,
   gitStage: (paths) => ipcRenderer.invoke(IpcChannel.gitStage, paths) as Promise<GitActionResult>,

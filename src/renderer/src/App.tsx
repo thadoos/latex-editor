@@ -20,6 +20,7 @@ import { Welcome } from "./components/Welcome";
 import { GitContext, useGit } from "./git/git-context";
 import { useProjectGitStore } from "./git/use-project-git-store";
 import { paneRegistry } from "./panes/pane-registry";
+import { useWindowButtons } from "./window/use-window-buttons";
 import { DEFAULT_LAYOUT } from "./workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "./workspace/workspace-context";
 
@@ -215,6 +216,7 @@ export function App() {
   const workspace = useWorkspace();
   const { error, project, dialog, settings } = useWorkspaceSnapshot();
   const git = useProjectGitStore(project?.root ?? null, workspace);
+  const windowButtons = useWindowButtons();
   const projectRoot = project?.root ?? null;
 
   useEffect(() => {
@@ -269,6 +271,7 @@ export function App() {
     <div
       className="app"
       data-platform={window.latexApp.platform}
+      data-window-buttons={windowButtons ? "shown" : "hidden"}
       data-sidebar={settings?.sidebarStyle ?? "translucent"}
       data-interface={settings?.interfaceStyle ?? "cards"}
     >

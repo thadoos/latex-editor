@@ -272,6 +272,7 @@ export interface LatexAppApi {
   installManagedTex(): void;
   chooseCustomTex(): Promise<void>;
   onTexStatus(listener: (status: TexStatus) => void): Unsubscribe;
+  onWindowButtons(listener: (spaceTaken: boolean) => void): Unsubscribe;
   gitState(): Promise<GitState>;
   gitInit(): Promise<GitActionResult>;
   gitStage(paths: readonly string[]): Promise<GitActionResult>;
@@ -390,4 +391,5 @@ export const IpcChannel = {
   gitChanged: "git:changed",
   flushRequest: "app:flush-request",
   flushDone: "app:flush-done",
+  windowButtons: "window:buttons",
 } as const;

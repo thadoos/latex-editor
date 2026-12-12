@@ -661,11 +661,35 @@ input {
 .sidenav__titlebar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   flex: none;
   height: var(--toolbar-height);
   padding: 0 8px;
   -webkit-app-region: drag;
+}
+
+.app[data-platform="darwin"][data-window-buttons="shown"] .sidenav__titlebar {
+  padding-left: 88px;
+}
+
+.app-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.app-mark__glyph {
+  width: 18px;
+  height: 18px;
+  background: var(--text);
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
 }
 
 .sidenav {

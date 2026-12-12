@@ -1,6 +1,14 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, BrowserWindow, dialog, nativeTheme, session, type WebContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  nativeTheme,
+  screen,
+  session,
+  type WebContents,
+} from "electron";
 import bracesIconPath from "../../resources/icons/braces.png?asset";
 import xlIconPath from "../../resources/icons/xl.png?asset";
 import { applyAppIcon } from "./app-icon";
@@ -14,6 +22,7 @@ import { hasSameOrigin } from "./navigation";
 import { AppSettingsStore } from "./settings/app-settings";
 import { TexManager } from "./tex/tex-manager";
 import { Updater } from "./updater";
+import { revealWindowButtonsOnHover } from "./window-buttons";
 import { IpcChannel, type AppIcon, type SidebarStyle } from "../shared/api";
 
 const APP_ICON_PATHS: Readonly<Record<AppIcon, string>> = {
@@ -93,6 +102,15 @@ function createMainWindow(sidebarStyle: SidebarStyle, icon: string, ipc: IpcHand
       webSecurity: true,
     },
   });
+  if (process.platform === "darwin") {
+    revealWindowButtonsOnHover(
+      window,
+      () => screen.getCursorScreenPoint(),
+      (taken) => {
+        window.webContents.send(IpcChannel.windowButtons, taken);
+      },
+    );
+  }
   window.once("ready-to-show", () => {
     window.show();
   });

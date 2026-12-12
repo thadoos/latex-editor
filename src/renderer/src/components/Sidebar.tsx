@@ -3,6 +3,7 @@ import { hasBibDraft } from "../bib/bib-draft";
 import { useBibDraft } from "../bib/use-bib-draft";
 import type { SidebarView } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
+import { AppMark } from "./AppMark";
 import { domHoverRef } from "./dom-hover";
 import { FileTree } from "./FileTree";
 import { GitIcon } from "./git/GitIcons";
@@ -179,6 +180,7 @@ export function Sidebar({
       ref={floating ? domHoverRef(onPointerEnter, onPointerLeave) : undefined}
     >
       <div className="sidenav__titlebar">
+        <AppMark />
         <SidebarToggle />
       </div>
       <div className="sidenav__project">
