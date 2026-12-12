@@ -33,7 +33,7 @@ export function BibInputStep({
           className="bib-dialog__textarea"
           aria-label="Entry source"
           placeholder="DOI, arXiv ID or URL, or paste BibTeX"
-          rows={5}
+          rows={4}
           spellCheck={false}
           autoFocus
           value={input}
@@ -46,21 +46,11 @@ export function BibInputStep({
         {input !== "" && <BibClearInputButton onClick={onClearInput} />}
       </div>
       {error !== null && (
-        <p className="dialog__error" role="alert">
+        <p className="bib-dialog__error" role="alert">
           {error}
         </p>
       )}
-      <div className="bib-dialog__row">
-        <button
-          type="button"
-          className="button button--primary"
-          disabled={resolving || input.trim() === ""}
-          onClick={onResolve}
-        >
-          {resolving ? "Resolving..." : "Resolve"}
-        </button>
-        <span className="dialog__hint">Cmd/Ctrl+Enter</span>
-      </div>
+      <p className="bib-dialog__shortcut">Cmd/Ctrl+Enter to resolve</p>
     </div>
   );
 }

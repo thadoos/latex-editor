@@ -33,7 +33,7 @@ export function BibPreviewStep({
       <label className="bib-dialog__field">
         <span>Key</span>
         <input
-          className="branch-form__input"
+          className="bib-dialog__control"
           aria-label="Citation key"
           spellCheck={false}
           autoComplete="off"
@@ -48,7 +48,7 @@ export function BibPreviewStep({
         <label className="bib-dialog__field">
           <span>File</span>
           <select
-            className="bib-dialog__select"
+            className="bib-dialog__control"
             aria-label="Bibliography file"
             value={file}
             onChange={(event) => {
@@ -63,14 +63,16 @@ export function BibPreviewStep({
           </select>
         </label>
       )}
-      {files.length === 0 && <p className="dialog__hint">{DEFAULT_BIB_FILE} will be created.</p>}
+      {files.length === 0 && (
+        <p className="bib-dialog__note">{DEFAULT_BIB_FILE} will be created.</p>
+      )}
       {entry.duplicateOf !== undefined && (
         <p className="bib-dialog__warning" role="status">
           Similar to existing entry {entry.duplicateOf}.
         </p>
       )}
       {error !== null && (
-        <p className="dialog__error" role="alert">
+        <p className="bib-dialog__error" role="alert">
           {error}
         </p>
       )}

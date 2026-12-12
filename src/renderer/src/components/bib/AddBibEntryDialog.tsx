@@ -18,6 +18,7 @@ export function AddBibEntryDialog() {
   const files = collectBibFiles(tree);
   const file = chooseBibFile(files, draft.file);
   const { entry, added } = draft;
+  const resolving = draft.status === "resolving";
   const keyValid = isValidBibKey(draft.key);
 
   const close = () => {
@@ -50,21 +51,32 @@ export function AddBibEntryDialog() {
       onClose={close}
       footer={
         <>
-          <button
-            type="button"
-            className="button bib-dialog__reset"
-            disabled={draft.input === "" && entry === null}
-            onClick={() => {
-              setAddError(null);
-              bibDraftStore.clear();
-            }}
-          >
-            Clear
-          </button>
+          {(draft.input !== "" || entry !== null) && (
+            <button
+              type="button"
+              className="button bib-dialog__reset"
+              onClick={() => {
+                setAddError(null);
+                bibDraftStore.clear();
+              }}
+            >
+              Clear
+            </button>
+          )}
           <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          {entry !== null && (
+          {entry === null ? (
+            <button
+              type="button"
+              className="button button--primary"
+              title="Cmd/Ctrl+Enter"
+              disabled={resolving || draft.input.trim() === ""}
+              onClick={resolve}
+            >
+              {resolving ? "Resolving..." : "Resolve"}
+            </button>
+          ) : (
             <button
               type="button"
               className="button button--primary"
@@ -77,46 +89,48 @@ export function AddBibEntryDialog() {
         </>
       }
     >
-      {added !== null && (
-        <BibAddedNotice
-          addedKey={added.key}
-          canInsert={activePath !== null}
-          onInsert={() => {
-            workspace.insertText(`\\cite{${added.key}}`);
-          }}
-        />
-      )}
-      {entry === null ? (
-        <BibInputStep
-          input={draft.input}
-          resolving={draft.status === "resolving"}
-          error={draft.error}
-          onChange={(input) => {
-            bibDraftStore.setInput(input);
-          }}
-          onClearInput={() => {
-            bibDraftStore.clearInput();
-          }}
-          onResolve={resolve}
-        />
-      ) : (
-        <BibPreviewStep
-          entry={entry}
-          keyValue={draft.key}
-          files={files}
-          file={file}
-          error={addError}
-          onKeyChange={(key) => {
-            bibDraftStore.setKey(key);
-          }}
-          onFileChange={(next) => {
-            bibDraftStore.setFile(next);
-          }}
-          onClearInput={() => {
-            bibDraftStore.clearInput();
-          }}
-        />
-      )}
+      <div className="bib-dialog">
+        {added !== null && (
+          <BibAddedNotice
+            addedKey={added.key}
+            canInsert={activePath !== null}
+            onInsert={() => {
+              workspace.insertText(`\\cite{${added.key}}`);
+            }}
+          />
+        )}
+        {entry === null ? (
+          <BibInputStep
+            input={draft.input}
+            resolving={resolving}
+            error={draft.error}
+            onChange={(input) => {
+              bibDraftStore.setInput(input);
+            }}
+            onClearInput={() => {
+              bibDraftStore.clearInput();
+            }}
+            onResolve={resolve}
+          />
+        ) : (
+          <BibPreviewStep
+            entry={entry}
+            keyValue={draft.key}
+            files={files}
+            file={file}
+            error={addError}
+            onKeyChange={(key) => {
+              bibDraftStore.setKey(key);
+            }}
+            onFileChange={(next) => {
+              bibDraftStore.setFile(next);
+            }}
+            onClearInput={() => {
+              bibDraftStore.clearInput();
+            }}
+          />
+        )}
+      </div>
     </Dialog>
   );
 }

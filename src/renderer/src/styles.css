@@ -1838,41 +1838,58 @@ input {
   margin-top: 18px;
 }
 
-.bib-dialog__step {
+.bib-dialog .bib-dialog__step {
   display: grid;
   gap: 10px;
 }
 
-.bib-dialog__input {
+.bib-dialog .bib-dialog__input {
   position: relative;
 }
 
-.bib-dialog__textarea,
-.bib-dialog__preview {
+.bib-dialog .bib-dialog__textarea,
+.bib-dialog .bib-dialog__preview {
+  display: block;
   box-sizing: border-box;
   width: 100%;
   margin: 0;
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
-  background: var(--canvas);
-  padding: 8px 28px 8px 10px;
+  color: var(--text);
+  padding: 8px 30px 8px 10px;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
 }
 
-.bib-dialog__textarea {
-  resize: vertical;
+.bib-dialog .bib-dialog__textarea {
+  background: transparent;
+  resize: none;
 }
 
-.bib-dialog__preview {
+.bib-dialog .bib-dialog__textarea::placeholder {
+  color: var(--faint);
+}
+
+.bib-dialog .bib-dialog__textarea:focus,
+.bib-dialog .bib-dialog__textarea:focus-visible,
+.bib-dialog .bib-dialog__control:focus,
+.bib-dialog .bib-dialog__control:focus-visible {
+  outline: none;
+  border-color: var(--faint);
+  box-shadow: none;
+}
+
+.bib-dialog .bib-dialog__preview {
   max-height: 240px;
   overflow: auto;
+  border-color: transparent;
+  background: var(--hover);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.bib-dialog__clear-input {
+.bib-dialog .bib-dialog__clear-input {
   position: absolute;
   top: 6px;
   right: 6px;
@@ -1883,56 +1900,124 @@ input {
   border: none;
   border-radius: var(--radius);
   background: transparent;
+  color: var(--faint);
+  padding: 0;
+  cursor: pointer;
+}
+
+.bib-dialog .bib-dialog__clear-input:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.bib-dialog .bib-dialog__shortcut {
+  margin: -4px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+  text-align: right;
+}
+
+.bib-dialog .bib-dialog__added {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  border-radius: var(--radius);
+  background: var(--hover);
+  padding: 4px 4px 4px 10px;
+}
+
+.bib-dialog .bib-dialog__added-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bib-dialog .bib-dialog__added-action {
+  height: 22px;
+  flex: none;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  padding: 0 8px;
   color: var(--muted);
   cursor: pointer;
 }
 
-.bib-dialog__clear-input:hover {
-  background: var(--sidebar-hover);
-  color: inherit;
+.bib-dialog .bib-dialog__added-action:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
 }
 
-.bib-dialog__row,
-.bib-dialog__added {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.bib-dialog .bib-dialog__added-action:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
-.bib-dialog__row .dialog__hint {
-  margin: 0;
-}
-
-.bib-dialog__added {
-  justify-content: space-between;
-  margin-bottom: 10px;
-  border-radius: var(--radius);
-  background: var(--sidebar-hover);
-  padding: 6px 10px;
-}
-
-.bib-dialog__field {
+.bib-dialog .bib-dialog__field {
   display: grid;
   grid-template-columns: 40px 1fr;
   align-items: center;
   gap: 8px;
+  color: var(--muted);
 }
 
-.bib-dialog__select {
+.bib-dialog .bib-dialog__control {
+  box-sizing: border-box;
+  width: 100%;
   height: 28px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--canvas);
-  padding: 0 6px;
+  padding: 0 8px;
+  color: var(--text);
+  font: inherit;
 }
 
-.bib-dialog__warning {
+.bib-dialog input.bib-dialog__control {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.bib-dialog .bib-dialog__control[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.bib-dialog .bib-dialog__note,
+.bib-dialog .bib-dialog__warning,
+.bib-dialog .bib-dialog__error {
   margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bib-dialog .bib-dialog__note {
+  color: var(--muted);
+}
+
+.bib-dialog .bib-dialog__warning {
   color: var(--warning);
 }
 
-.bib-dialog__reset {
+.bib-dialog .bib-dialog__error {
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+.dialog__actions .bib-dialog__reset {
   margin-right: auto;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.dialog__actions .bib-dialog__reset:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--hover);
+  color: var(--text);
 }
 
 .primary-button {
