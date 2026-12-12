@@ -103,10 +103,17 @@ describe("shortcutGroups", () => {
     expect(listedKeys("darwin")).toEqual(expect.arrayContaining(["⌘=", "⌘-", "⌘0"]));
   });
 
-  it.each(PLATFORMS)("toggles hidden files with CmdOrCtrl+Shift+I on %s", (platform) => {
+  it.each(PLATFORMS)("toggles hidden files with CmdOrCtrl+Shift+. on %s", (platform) => {
     expect(commandDefinitions(platform)["toggle-hidden-files"]).toEqual({
       label: "Toggle Hidden Files",
-      accelerator: "CmdOrCtrl+Shift+I",
+      accelerator: "CmdOrCtrl+Shift+.",
+    });
+  });
+
+  it.each(PLATFORMS)("saves a PDF with CmdOrCtrl+Shift+S on %s", (platform) => {
+    expect(commandDefinitions(platform)["save-pdf"]).toEqual({
+      label: "Save PDF As…",
+      accelerator: "CmdOrCtrl+Shift+S",
     });
   });
 

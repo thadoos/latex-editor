@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AppSettings } from "../../../shared/api";
 import type { WorkspaceDialog } from "../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
@@ -18,9 +18,11 @@ function sectionFor(dialog: WorkspaceDialog): SettingsSectionId {
 function SectionContent({
   section,
   settings,
+  shortcutQuery,
 }: {
   readonly section: SettingsSectionId;
   readonly settings: AppSettings;
+  readonly shortcutQuery: string;
 }) {
   switch (section) {
     case "appearance":
@@ -32,7 +34,7 @@ function SectionContent({
     case "updates":
       return <UpdatesSection settings={settings} />;
     case "shortcuts":
-      return <ShortcutsSection />;
+      return <ShortcutsSection query={shortcutQuery} />;
   }
 }
 
@@ -41,6 +43,8 @@ function SettingsWindow({ settings }: { readonly settings: AppSettings }) {
   const { dialog } = useWorkspaceSnapshot();
   const [seenDialog, setSeenDialog] = useState(dialog);
   const [section, setSection] = useState(() => sectionFor(dialog));
+  const [shortcutQuery, setShortcutQuery] = useState("");
+  const shortcutsSearchRef = useRef<HTMLInputElement>(null);
   const close = () => {
     workspace.setDialog(null);
   };
@@ -50,18 +54,41 @@ function SettingsWindow({ settings }: { readonly settings: AppSettings }) {
     setSection(sectionFor(dialog));
   }
 
+  const headerClassName =
+    section === "shortcuts" ? "settings__header settings__header--shortcuts" : "settings__header";
+
   return (
-    <Modal placement="soft" panelClassName="settings" label="Settings" onClose={close}>
+    <Modal
+      placement="soft"
+      panelClassName="settings"
+      label="Settings"
+      onClose={close}
+      initialFocusRef={section === "shortcuts" ? shortcutsSearchRef : undefined}
+    >
       <SettingsNav current={section} onSelect={setSection} />
       <div className="settings__content">
-        <div className="settings__header">
+        <div className={headerClassName}>
           <h2>{SETTINGS_SECTIONS.find(({ id }) => id === section)?.label}</h2>
           <button type="button" className="icon-button" aria-label="Close" onClick={close}>
             ✕
           </button>
+          {section === "shortcuts" && (
+            <input
+              ref={shortcutsSearchRef}
+              type="search"
+              className="settings__shortcut-search"
+              placeholder="Search shortcuts"
+              aria-label="Search shortcuts"
+              value={shortcutQuery}
+              onChange={(event) => {
+                setShortcutQuery(event.currentTarget.value);
+              }}
+              autoFocus
+            />
+          )}
         </div>
         <div key={section} className="settings__body">
-          <SectionContent section={section} settings={settings} />
+          <SectionContent section={section} settings={settings} shortcutQuery={shortcutQuery} />
         </div>
       </div>
     </Modal>

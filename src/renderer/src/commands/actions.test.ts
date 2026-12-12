@@ -116,12 +116,12 @@ describe("toggle hidden files", () => {
     expect(ids(WELCOME)).not.toContain("toggle-hidden-files");
   });
 
-  it("is labelled Toggle Hidden Files with Cmd+Shift+I", () => {
+  it("is labelled Toggle Hidden Files with Cmd+Shift+.", () => {
     const action = availableActions(EDITING, "darwin").find(
       ({ id }) => id === "toggle-hidden-files",
     );
 
-    expect(action).toMatchObject({ label: "Toggle Hidden Files", keys: "⇧⌘I" });
+    expect(action).toMatchObject({ label: "Toggle Hidden Files", keys: "⇧⌘." });
   });
 
   it.each([true, false])("flips the setting from %s", (current) => {
