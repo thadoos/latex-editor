@@ -203,12 +203,61 @@ describe("PdfPreview.zoom", () => {
     expect([scroller.scrollLeft, scroller.scrollTop]).toEqual([0, 100]);
   });
 
+  const loadFront = async () => {
+    const preview = create();
+    const loading = preview.load(new Uint8Array());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    viewers.forEach(({ render }) => {
+      render();
+    });
+    await loading;
+    return { preview, front: viewers[1]?.viewer };
+  };
+
+  it("sets an explicit scale and leaves fit width", async () => {
+    const { preview, front } = await loadFront();
+
+    preview.setScale(150);
+
+    expect(front?.currentScaleValue).toBe("1.5");
+  });
+
+  it("clamps an explicit scale to the zoom range", async () => {
+    const { preview, front } = await loadFront();
+
+    preview.setScale(99999);
+    expect(front?.currentScaleValue).toBe("8");
+
+    preview.setScale(1);
+    expect(front?.currentScaleValue).toBe("0.25");
+  });
+
+  it("derives the fit width scale without changing the zoom", async () => {
+    const { preview, front } = await loadFront();
+    front?.getPageView.mockReturnValue({
+      div: { isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0 }) },
+      width: 1520,
+      scale: 2,
+    });
+
+    expect(preview.fitWidthScale()).toBe(1);
+    expect(front?.currentScaleValue).toBe("page-width");
+  });
+
+  it("has no fit width scale before a page view is measured", async () => {
+    const { preview } = await loadFront();
+
+    expect(preview.fitWidthScale()).toBeNull();
+  });
+
   it("does nothing without a document", () => {
     const preview = create();
 
     preview.zoom("in");
     preview.zoom("out");
+    preview.setScale(150);
 
+    expect(viewers[0]?.viewer.currentScaleValue).toBe("page-width");
     expect(calls("increaseScale")).toEqual([0, 0]);
     expect(calls("decreaseScale")).toEqual([0, 0]);
   });

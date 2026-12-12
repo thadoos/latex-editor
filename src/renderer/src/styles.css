@@ -1426,11 +1426,32 @@ input {
   flex: none;
 }
 
-.preview-toolbar__zoom {
-  min-width: 44px;
+.preview-toolbar .zoom-input {
+  width: 48px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+
+.preview-toolbar .zoom-input:focus,
+.preview-toolbar .zoom-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.zoom-menu__item {
+  gap: 6px;
+  padding-left: 6px;
+}
+
+.zoom-menu__item--highlight {
+  background: var(--hover);
 }
 
 .page-input {

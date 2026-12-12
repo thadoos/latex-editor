@@ -14,6 +14,7 @@ import {
 import "pdfjs-dist/web/pdf_viewer.css";
 import type { SyncTexBox } from "../../../shared/api";
 import type { ZoomAction } from "../../../shared/zoom";
+import { MAX_ZOOM_PERCENT, MIN_ZOOM_PERCENT, clampZoomPercent } from "./zoom-percent";
 import { NO_MATCHES, type FindCount } from "../find/find-count";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -99,7 +100,7 @@ const FIT_WIDTH = "page-width";
 const SWAP_TIMEOUT_MS = 1500;
 const RELATIVE_SCALE_VALUES = new Set([FIT_WIDTH, "page-fit", "auto"]);
 const HIGHLIGHT_MS = 1600;
-const PINCH_SCALE_RANGE = [0.25, 8] as const;
+const SCROLLBAR_PADDING_PX = 40;
 const PINCH_SENSITIVITY = 0.01;
 const PINCH_IDLE_MS = 250;
 const PINCH_DRAWING_DELAY_MS = 400;
@@ -359,6 +360,27 @@ export class PdfPreview {
     });
   }
 
+  setScale(percent: number): void {
+    if (this.#front.viewer.pagesCount === 0 || !Number.isFinite(percent)) {
+      return;
+    }
+    const scale = clampZoomPercent(percent) / 100;
+    this.#scaleAroundCentre((viewer) => {
+      viewer.currentScaleValue = String(scale);
+    });
+  }
+
+  fitWidthScale(): number | null {
+    const { viewer, container } = this.#front;
+    const pageView = viewer.getPageView(viewer.currentPageNumber - 1) as
+      { readonly width: number; readonly scale: number } | undefined;
+    if (pageView === undefined || !(pageView.width > 0) || !(pageView.scale > 0)) {
+      return null;
+    }
+    const available = container.clientWidth - SCROLLBAR_PADDING_PX;
+    return available > 0 ? (available / pageView.width) * pageView.scale : null;
+  }
+
   goToPage(pageNumber: number): void {
     const { viewer } = this.#front;
     if (pageNumber >= 1 && pageNumber <= viewer.pagesCount) {
@@ -511,7 +533,8 @@ export class PdfPreview {
     this.#pinchLastEvent = now;
     const deltaY =
       event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * LINE_HEIGHT_PX : event.deltaY;
-    const [min, max] = PINCH_SCALE_RANGE;
+    const min = MIN_ZOOM_PERCENT / 100;
+    const max = MAX_ZOOM_PERCENT / 100;
     this.#pinchScale = Math.min(
       Math.max(this.#pinchScale * Math.exp(-deltaY * PINCH_SENSITIVITY), min),
       max,

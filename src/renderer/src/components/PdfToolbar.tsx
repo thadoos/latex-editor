@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import type { PdfPreview, PreviewViewState } from "../preview/pdf-preview";
+import { ZoomInput } from "./ZoomInput";
 
 interface PdfToolbarProps {
   readonly view: PreviewViewState;
@@ -72,7 +73,18 @@ export function PdfToolbar({ view, previewRef, children }: PdfToolbarProps) {
       >
         −
       </button>
-      <span className="preview-toolbar__zoom">{Math.round(view.scale * 100)}%</span>
+      <ZoomInput
+        scale={view.scale}
+        fitWidth={view.fitWidth}
+        disabled={!hasPdf}
+        getFitWidthScale={() => previewRef.current?.fitWidthScale() ?? null}
+        onSelectPercent={(percent) => {
+          previewRef.current?.setScale(percent);
+        }}
+        onSelectFitWidth={() => {
+          previewRef.current?.fitWidth();
+        }}
+      />
       <button
         type="button"
         className="icon-button"
