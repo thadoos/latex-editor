@@ -14,9 +14,8 @@ import {
 import { IpcChannel, type ProjectInfo } from "../shared/api";
 import { parseDiffTarget, type GitLogRequest } from "../shared/git";
 import { addBibEntry, resolveBibEntry } from "./bib/bib-add";
-import { GitService } from "./git/git-service";
-import { watchGitMetadata } from "./git/git-watcher";
-import { GitRepository } from "./git/repository";
+import type { GitService } from "./git/git-service";
+import { openGit, type GitHandle } from "./git/open-git";
 import { ProjectSession } from "./project/session";
 import { writeTemplate } from "./project/templates";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
@@ -84,37 +83,6 @@ function requireAbsolutePath(value: unknown): string {
     throw new TypeError("Imported paths must be absolute");
   }
   return path;
-}
-
-interface GitHandle {
-  readonly service: GitService;
-  readonly watch: () => Promise<void>;
-  readonly close: () => void;
-}
-
-async function openGit(root: string, notify: () => void): Promise<GitHandle> {
-  const repository = await GitRepository.open(root);
-  const service = new GitService(repository, notify);
-  let watcher: { close(): void } | null = null;
-  let closed = false;
-  const watch = async () => {
-    const dirs = await repository.metadataDirs();
-    if (closed) return;
-    watcher?.close();
-    watcher = watchGitMetadata(dirs, () => {
-      service.refresh();
-    });
-  };
-  await watch();
-  return {
-    service,
-    watch,
-    close: () => {
-      closed = true;
-      watcher?.close();
-      service.close();
-    },
-  };
 }
 
 export interface IpcDependencies {

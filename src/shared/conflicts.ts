@@ -31,6 +31,7 @@ interface OpenBlock {
 const MARKER_KINDS: readonly MarkerKind[] = ["<", "|", "=", ">"];
 
 function markerKind(line: string, markerSize: number): MarkerKind | null {
+  if (line.length < markerSize) return null;
   const kind = MARKER_KINDS.find((candidate) => line.startsWith(candidate.repeat(markerSize)));
   if (!kind) return null;
   const rest = line.slice(markerSize);

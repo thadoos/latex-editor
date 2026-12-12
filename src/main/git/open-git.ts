@@ -1,0 +1,34 @@
+import { GitService } from "./git-service";
+import { watchGitMetadata } from "./git-watcher";
+import { GitRepository } from "./repository";
+
+export interface GitHandle {
+  readonly service: GitService;
+  readonly watch: () => Promise<void>;
+  readonly close: () => void;
+}
+
+export async function openGit(root: string, notify: () => void): Promise<GitHandle> {
+  const repository = await GitRepository.open(root);
+  const service = new GitService(repository, notify);
+  let watcher: { close(): void } | null = null;
+  let closed = false;
+  const watch = async () => {
+    const dirs = await repository.metadataDirs().catch(() => []);
+    if (closed) return;
+    watcher?.close();
+    watcher = watchGitMetadata(dirs, () => {
+      service.refresh();
+    });
+  };
+  await watch();
+  return {
+    service,
+    watch,
+    close: () => {
+      closed = true;
+      watcher?.close();
+      service.close();
+    },
+  };
+}

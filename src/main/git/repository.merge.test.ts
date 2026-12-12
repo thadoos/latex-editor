@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitChange } from "../../shared/git";
 import { makeProject } from "../test-support";
 import { EVERY_KIND, git, makeMergeRepo, startMerge } from "./merge-fixtures";
@@ -33,6 +33,10 @@ function setUnmerged(root: string, path: string, mode: string, object: string): 
   execFileSync("git", ["update-index", "--index-info"], { cwd: root, input });
 }
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("GitRepository merge state", () => {
   it("reports every conflict kind", async () => {
     const root = await mergeEveryKind();
@@ -60,6 +64,38 @@ describe("GitRepository merge state", () => {
     const conflicts = await conflictsOf(root);
     expect(conflicts["both.tex"]).toEqual({ code: "UU", resolution: "choose", markerSize: 10 });
     expect(conflicts["add.tex"]).toEqual({ code: "AA", resolution: "markers", markerSize: 10 });
+  });
+
+  it.each([
+    ["1e1", 7],
+    ["0x3", 7],
+    ["0", 7],
+    ["2147483648", 7],
+    ["2147483647", 2147483647],
+  ])("reads a marker size of %s as %i", async (value, markerSize) => {
+    const root = await mergeEveryKind();
+    const attributes = join(root, ".git", "info", "attributes");
+    await writeFile(attributes, `both.tex conflict-marker-size=${value}\n`);
+    expect((await conflictsOf(root))["both.tex"]?.markerSize).toBe(markerSize);
+  });
+
+  it("does not offer markers for a conflict over the diff size limit", async () => {
+    const large = (label: string) => `${label}\n`.repeat(500_000);
+    const root = await makeMergeRepo(
+      { "big.tex": large("base") },
+      { "big.tex": large("ours") },
+      { "big.tex": large("theirs") },
+    );
+    startMerge(root);
+    expect((await conflictsOf(root))["big.tex"]?.resolution).toBe("choose");
+  });
+
+  it("does not offer markers when attributes cannot be read", async () => {
+    const root = await mergeEveryKind();
+    vi.stubEnv("GIT_ATTR_SOURCE", "no-such-tree");
+    const conflicts = await conflictsOf(root);
+    expect(conflicts["both.tex"]?.resolution).toBe("choose");
+    expect(conflicts["add.tex"]?.resolution).toBe("choose");
   });
 
   it("only text-like merge attributes keep markers", async () => {

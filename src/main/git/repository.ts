@@ -35,6 +35,8 @@ type Blob = { readonly kind: "text"; readonly data: Buffer } | { readonly kind: 
 
 const MAX_DIFF_BYTES = 2 * 1024 * 1024;
 const BINARY_PROBE_BYTES = 8000;
+const MAX_MARKER_SIZE = 2147483647;
+const DECIMAL_PATTERN = /^\d+$/;
 const SUBMODULE_MODE = "160000";
 const SYMLINK_MODE = "120000";
 const MARKER_MERGE_VALUES = new Set(["unspecified", "set", "text", "union"]);
@@ -126,9 +128,9 @@ function parseAttributes(output: string): Map<string, Map<string, string>> {
   return attributes;
 }
 
-function markerSizeFrom(value: string | undefined): number {
-  const size = Number(value);
-  return Number.isInteger(size) && size > 0 ? size : DEFAULT_MARKER_SIZE;
+function markerSizeFrom(value = ""): number {
+  const size = DECIMAL_PATTERN.test(value) ? Number(value) : 0;
+  return size > 0 && size <= MAX_MARKER_SIZE ? size : DEFAULT_MARKER_SIZE;
 }
 
 export class GitRepository {
@@ -578,7 +580,8 @@ export class GitRepository {
       ["check-attr", "-z", "--stdin", "merge", "conflict-marker-size"],
       { cwd: top, input: unmerged.map((record) => `${record.path}\0`).join(""), readOnly: true },
     );
-    const attributes = parseAttributes(result.stdout.toString("utf8"));
+    const attributes =
+      result.exitCode === 0 ? parseAttributes(result.stdout.toString("utf8")) : null;
     const described: GitChange[] = [];
     for (const change of changes) {
       const record =
@@ -587,10 +590,11 @@ export class GitRepository {
         described.push(change);
         continue;
       }
-      const values = attributes.get(record.path);
+      const values = attributes?.get(record.path);
+      const mergeAttribute = attributes === null ? null : (values?.get("merge") ?? "unspecified");
       const conflict: GitConflict = {
         code: record.code,
-        resolution: await this.#resolution(top, record, values?.get("merge") ?? "unspecified"),
+        resolution: await this.#resolution(top, record, mergeAttribute),
         markerSize: markerSizeFrom(values?.get("conflict-marker-size")),
       };
       described.push({ ...change, conflict });
@@ -601,18 +605,17 @@ export class GitRepository {
   async #resolution(
     top: string,
     record: UnmergedRecord,
-    mergeAttribute: string,
+    mergeAttribute: string | null,
   ): Promise<GitConflictResolution> {
     if (record.modes.includes(SUBMODULE_MODE)) return "terminal";
     const bothSidesHaveContent = record.code === "UU" || record.code === "AA";
     if (!bothSidesHaveContent || record.modes.includes(SYMLINK_MODE)) return "choose";
-    if (!MARKER_MERGE_VALUES.has(mergeAttribute)) return "choose";
+    if (mergeAttribute === null || !MARKER_MERGE_VALUES.has(mergeAttribute)) return "choose";
     for (const stage of [2, 3]) {
-      const blob = await this.#git(["cat-file", "blob", `:${String(stage)}:${record.path}`], {
-        cwd: top,
-        readOnly: true,
-      });
-      if (blob.stdout.subarray(0, BINARY_PROBE_BYTES).includes(0)) return "choose";
+      const blob = await this.#gitBlob(`:${String(stage)}:${record.path}`, top);
+      if (blob.kind === "large" || blob.data.subarray(0, BINARY_PROBE_BYTES).includes(0)) {
+        return "choose";
+      }
     }
     return "markers";
   }
@@ -763,11 +766,11 @@ export class GitRepository {
     return result.stdout.length > 0;
   }
 
-  async #gitBlob(spec: string): Promise<Blob> {
-    const size = await this.#git(["cat-file", "-s", spec], { readOnly: true });
+  async #gitBlob(spec: string, cwd = this.#root): Promise<Blob> {
+    const size = await this.#git(["cat-file", "-s", spec], { cwd, readOnly: true });
     if (size.exitCode !== 0) return emptyBlob();
     if (Number(size.stdout.toString("utf8").trim()) > MAX_DIFF_BYTES) return { kind: "large" };
-    const content = await this.#git(["cat-file", "blob", spec], { readOnly: true });
+    const content = await this.#git(["cat-file", "blob", spec], { cwd, readOnly: true });
     return content.exitCode === 0 ? { kind: "text", data: content.stdout } : emptyBlob();
   }
 

@@ -131,3 +131,10 @@ describe("resolveBlock", () => {
     expect(resolved(withBase, "both")).toBe("a\nO\nT\nb\n");
   });
 });
+
+describe("oversized marker size", () => {
+  it("matches nothing instead of throwing", () => {
+    expect(hasConflictMarkers(two, 2147483647)).toBe(false);
+    expect(parseConflicts(two, 2147483647)).toEqual([]);
+  });
+});
