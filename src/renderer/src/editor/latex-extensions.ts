@@ -23,6 +23,7 @@ import {
 import { tags } from "@lezer/highlight";
 import { editorFindExtension } from "../find/editor-find";
 import { latexCompletionSource, type IndexGetter } from "./completions";
+import { conflictExtension, nextConflict, previousConflict } from "./conflict-view";
 import { EDITOR_FONT_FAMILY } from "./font";
 import { gitGutter } from "./git-gutter";
 import { vimCompartment, vimExtension } from "./vim";
@@ -141,6 +142,7 @@ export function latexExtensions(
     StreamLanguage.define(stex),
     syntaxHighlighting(latexHighlight),
     editorTheme,
+    conflictExtension(),
     autocompletion({ override: [latexCompletionSource(getIndex)], activateOnTyping: true }),
     keymap.of([
       {
@@ -151,6 +153,8 @@ export function latexExtensions(
           return true;
         },
       },
+      { key: "F8", preventDefault: true, run: nextConflict },
+      { key: "Shift-F8", preventDefault: true, run: previousConflict },
       ...completionKeymap,
       ...defaultKeymap,
       ...historyKeymap,

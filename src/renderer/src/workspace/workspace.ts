@@ -33,6 +33,7 @@ import {
 } from "../../../shared/git";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
+import { setConflictMode } from "../editor/conflict-view";
 import { applyGitLineChanges } from "../editor/git-gutter";
 import {
   createLatexState,
@@ -953,7 +954,10 @@ export class Workspace {
     const state = this.#createState(path, text);
     return state.update(
       setDiagnostics(state, diagnosticsFor(path, this.#snapshot.compile.problems, state.doc)),
-      { selection: EditorSelection.cursor(head) },
+      {
+        selection: EditorSelection.cursor(head),
+        effects: setConflictMode.of(this.#conflictMarkerSize(path)),
+      },
     ).state;
   }
 
@@ -1117,7 +1121,17 @@ export class Workspace {
       conflicts !== this.#snapshot.conflicts
     ) {
       this.#update({ merging, unresolved, conflicts });
+      this.#dispatchToStates((path) => ({
+        effects: setConflictMode.of(this.#conflictMarkerSize(path)),
+      }));
     }
+  }
+
+  #conflictMarkerSize(path: string): number | null {
+    const conflict = this.#snapshot.conflicts.get(path);
+    return this.#snapshot.merging && conflict?.resolution === "markers"
+      ? conflict.markerSize
+      : null;
   }
 
   async #handleExternalChange(path: string): Promise<void> {

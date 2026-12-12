@@ -14,6 +14,7 @@ import {
 } from "../../../shared/git";
 import { markedLines } from "../editor/git-gutter";
 import { vimCompartment } from "../editor/vim";
+import { conflictBlocks } from "../editor/conflict-view";
 import { AUTOSAVE_DELAY_MS, Workspace } from "./workspace";
 
 const PROJECT: ProjectInfo = { root: "/project", name: "project", tree: [], autoCompile: true };
@@ -1383,5 +1384,35 @@ describe("Workspace locked git operations", () => {
     expect(editor.backupFile).not.toHaveBeenCalled();
     expect(editor.writeFile).not.toHaveBeenCalled();
     expect(editor.text()).toBe("merged");
+  });
+});
+
+describe("Workspace conflict mode", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const MARKED = "<<<<<<< HEAD\nO\n=======\nT\n>>>>>>> other\n";
+
+  it("parses conflicts only in conflicted files while merging", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH] });
+    editor.disk.set("other.tex", MARKED);
+    await editor.changeOnDisk(MARKED);
+    await settle();
+    expect(conflictBlocks(editor.view.state)).toHaveLength(1);
+
+    await editor.workspace.openFile("other.tex", "permanent");
+    expect(conflictBlocks(editor.view.state)).toHaveLength(0);
+
+    await editor.workspace.openFile(PATH, "permanent");
+    editor.setConflicts([]);
+    editor.notifyGitChanged();
+    await settle();
+    expect(conflictBlocks(editor.view.state)).toHaveLength(0);
   });
 });
