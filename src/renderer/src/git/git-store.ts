@@ -18,6 +18,9 @@ export type GitApi = Pick<
   | "gitStageAll"
   | "gitUnstageAll"
   | "gitCommit"
+  | "gitFinishMerge"
+  | "gitAbortMerge"
+  | "gitShowBackup"
   | "gitLog"
   | "gitCommitFiles"
   | "gitFetch"
@@ -34,6 +37,7 @@ export type GitApi = Pick<
 
 export interface EditorSession {
   saveAll(): Promise<boolean>;
+  runLocked<T>(task: () => Promise<T>): Promise<{ readonly value: T } | null>;
 }
 
 export type GitSyncOperation = "fetch" | "pull" | "push" | "sync";
@@ -55,6 +59,7 @@ export interface GitStoreSnapshot {
   readonly remotes: readonly GitRemote[];
   readonly syncing: GitSyncOperation | null;
   readonly commitDraft: string;
+  readonly backupNotice: boolean;
 }
 
 export interface DraftStorage {
@@ -92,6 +97,7 @@ export class GitStore {
     remotes: [],
     syncing: null,
     commitDraft: "",
+    backupNotice: false,
   };
   readonly #listeners = new Set<() => void>();
   readonly #unsubscribe: () => void;
@@ -175,6 +181,42 @@ export class GitStore {
       await this.loadHistory(true);
     }
     return ok;
+  }
+
+  async finishMerge(): Promise<boolean> {
+    const ok = await this.#actOnSaved(
+      () => this.api.gitFinishMerge(),
+      "Resolve save conflicts before finishing the merge",
+    );
+    if (ok) await this.#reloadHistory();
+    return ok;
+  }
+
+  async abortMerge(): Promise<boolean> {
+    this.#set({ busy: true, error: null });
+    let ok = false;
+    try {
+      const outcome = await this.editors.runLocked(() => this.api.gitAbortMerge());
+      if (outcome !== null) {
+        const { message, backedUp } = outcome.value;
+        ok = outcome.value.ok;
+        this.#set({ error: message, backupNotice: backedUp });
+      }
+    } catch (error) {
+      this.#set({ error: messageOf(error) });
+    }
+    await this.refresh();
+    await this.#reloadHistory();
+    this.#set({ busy: false });
+    return ok;
+  }
+
+  showBackup(): Promise<void> {
+    return this.api.gitShowBackup();
+  }
+
+  dismissBackupNotice(): void {
+    this.#set({ backupNotice: false });
   }
 
   fetch(): Promise<boolean> {
@@ -373,11 +415,12 @@ export class GitStore {
     return ok;
   }
 
-  #actOnSaved(action: () => Promise<GitActionResult>): Promise<boolean> {
+  #actOnSaved(
+    action: () => Promise<GitActionResult>,
+    blocked = "Resolve save conflicts before staging",
+  ): Promise<boolean> {
     return this.#act(async () =>
-      (await this.editors.saveAll())
-        ? action()
-        : { ok: false, message: "Resolve save conflicts before staging" },
+      (await this.editors.saveAll()) ? action() : { ok: false, message: blocked },
     );
   }
 

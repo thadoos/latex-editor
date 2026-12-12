@@ -110,6 +110,7 @@ export function registerIpc({
 }: IpcDependencies): IpcHandle {
   let session: ProjectSession | null = null;
   let git: GitHandle | null = null;
+  let lastBackup: string | null = null;
 
   const refreshGit = () => {
     git?.service.refresh();
@@ -211,9 +212,13 @@ export function registerIpc({
       },
       settings.current.showHiddenFiles,
     );
-    git = await openGit(root, () => {
-      broadcast(IpcChannel.gitChanged, null);
-    });
+    git = await openGit(
+      root,
+      () => {
+        broadcast(IpcChannel.gitChanged, null);
+      },
+      { backupRoot },
+    );
     await settings.addRecentProject(root);
     onSettingsChanged();
     return session.info();
@@ -452,6 +457,18 @@ export function registerIpc({
   handle(IpcChannel.gitCommit, (_event, message) =>
     requireGit().commit(requireString(message, "message")),
   );
+
+  handle(IpcChannel.gitFinishMerge, () => requireGit().finishMerge());
+
+  handle(IpcChannel.gitAbortMerge, async () => {
+    const { backup, message } = await requireGit().abortMerge();
+    lastBackup = backup ?? lastBackup;
+    return { ok: message === null, message, backedUp: backup !== null };
+  });
+
+  handle(IpcChannel.gitShowBackup, async () => {
+    if (lastBackup !== null) await shell.openPath(lastBackup);
+  });
 
   handle(IpcChannel.gitLog, (_event, request) => requireGit().log(requireLogRequest(request)));
 

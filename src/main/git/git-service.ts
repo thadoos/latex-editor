@@ -10,7 +10,7 @@ import type {
   GitRemote,
   GitState,
 } from "../../shared/git";
-import type { GitRepository } from "./repository";
+import type { GitAbortOutcome, GitRepository } from "./repository";
 
 const DEFAULT_DEBOUNCE_MS = 100;
 
@@ -76,6 +76,18 @@ export class GitService {
 
   commit(message: string): Promise<GitActionResult> {
     return this.#mutate(() => this.#repository.commit(message));
+  }
+
+  finishMerge(): Promise<GitActionResult> {
+    return this.#mutate(() => this.#repository.finishMerge());
+  }
+
+  async abortMerge(): Promise<GitAbortOutcome> {
+    try {
+      return await this.#repository.abortMerge();
+    } finally {
+      this.refresh();
+    }
   }
 
   log(request: GitLogRequest): Promise<GitCommit[]> {

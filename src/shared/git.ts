@@ -97,6 +97,12 @@ export interface GitLogRequest {
   readonly path: string | null;
 }
 
+export interface GitAbortResult {
+  readonly ok: boolean;
+  readonly message: string | null;
+  readonly backedUp: boolean;
+}
+
 export type GitActionResult =
   { readonly ok: true } | { readonly ok: false; readonly message: string };
 

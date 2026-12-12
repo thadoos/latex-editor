@@ -1,4 +1,5 @@
 import type {
+  GitAbortResult,
   GitActionResult,
   GitBranches,
   GitCommit,
@@ -275,6 +276,9 @@ export interface LatexAppApi {
   gitStageAll(): Promise<GitActionResult>;
   gitUnstageAll(): Promise<GitActionResult>;
   gitCommit(message: string): Promise<GitActionResult>;
+  gitFinishMerge(): Promise<GitActionResult>;
+  gitAbortMerge(): Promise<GitAbortResult>;
+  gitShowBackup(): Promise<void>;
   gitLog(request: GitLogRequest): Promise<readonly GitCommit[]>;
   gitCommitFiles(hash: string): Promise<readonly GitCommitFile[]>;
   gitDiffSides(target: GitDiffTarget): Promise<GitDiffSides>;
@@ -360,6 +364,9 @@ export const IpcChannel = {
   gitStageAll: "git:stage-all",
   gitUnstageAll: "git:unstage-all",
   gitCommit: "git:commit",
+  gitFinishMerge: "git:finish-merge",
+  gitAbortMerge: "git:abort-merge",
+  gitShowBackup: "git:show-backup",
   gitLog: "git:log",
   gitCommitFiles: "git:commit-files",
   gitDiffSides: "git:diff-sides",

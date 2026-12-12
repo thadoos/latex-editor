@@ -291,7 +291,7 @@ describe("GitRepository merge guards", () => {
     await expectRefused(root, (repo) => repo.stage(["a.tex"]), marked, project);
     await expectRefused(root, (repo) => repo.stageAll(), marked, project);
     git(root, "add", "paper/a.tex");
-    await expectRefused(root, (repo) => repo.commit("merge"), marked, project);
+    await expectRefused(root, (repo) => repo.finishMerge(), marked, project);
   });
 
   it("stage refuses a marker conflict deleted from the worktree", async () => {
@@ -310,11 +310,7 @@ describe("GitRepository merge guards", () => {
     );
     startMerge(root);
     git(root, "add", "--", "2:x.tex");
-    await expectRefused(
-      root,
-      (repo) => repo.commit("merge"),
-      "2:x.tex still has conflict markers.",
-    );
+    await expectRefused(root, (repo) => repo.finishMerge(), "2:x.tex still has conflict markers.");
   });
 
   it("previously resolved files are only scanned at stage while merging", async () => {
@@ -322,7 +318,7 @@ describe("GitRepository merge guards", () => {
     const repo = await GitRepository.open(root);
     await writeFile(join(root, "a.tex"), "resolved\n");
     expect(await repo.stageAll()).toEqual({ ok: true });
-    expect(await repo.commit("merge")).toEqual({ ok: true });
+    expect(await repo.finishMerge()).toEqual({ ok: true });
     await writeFile(join(root, "a.tex"), MARKED);
     expect(await repo.stage(["a.tex"])).toEqual({ ok: true });
   });
@@ -364,7 +360,7 @@ describe("GitRepository merge guards", () => {
   it("commit refuses markers staged from a terminal", async () => {
     const root = await mergeOneConflict();
     git(root, "add", "a.tex");
-    await expectRefused(root, (repo) => repo.commit("merge"), "a.tex still has conflict markers.");
+    await expectRefused(root, (repo) => repo.finishMerge(), "a.tex still has conflict markers.");
   });
 
   it("commit refuses markers after a stash pop resolved in a terminal", async () => {
@@ -379,7 +375,7 @@ describe("GitRepository merge guards", () => {
     await writeFile(join(root, "a.tex"), "resolved\n");
     await writeFile(join(root, "notes.tex"), MARKED);
     expect(await repo.stageAll()).toEqual({ ok: true });
-    expect(await repo.commit("merge")).toEqual({ ok: true });
+    expect(await repo.finishMerge()).toEqual({ ok: true });
     await writeFile(join(root, "notes.tex"), `${MARKED}more\n`);
     expect(await repo.stage(["notes.tex"])).toEqual({ ok: true });
     expect(await repo.commit("notes")).toEqual({ ok: true });
@@ -390,6 +386,182 @@ describe("GitRepository merge guards", () => {
     const repo = await GitRepository.open(root);
     await writeFile(join(root, "a.tex"), "ours\n=======\ntheirs\n");
     expect(await repo.stage(["a.tex"])).toEqual({ ok: true });
-    expect(await repo.commit("merge")).toEqual({ ok: true });
+    expect(await repo.finishMerge()).toEqual({ ok: true });
+  });
+});
+
+async function openWithBackups(project: string) {
+  const backupRoot = await makeProject({});
+  return { backupRoot, repo: await GitRepository.open(project, { backupRoot }) };
+}
+
+async function backupFiles(folder: string | null): Promise<Record<string, string>> {
+  if (folder === null) throw new Error("expected a backup");
+  const files = await worktree(folder);
+  return Object.fromEntries(
+    Object.entries(files).map(([path, data]) => [path, Buffer.from(data, "base64").toString()]),
+  );
+}
+
+async function resolveAll(root: string): Promise<void> {
+  await writeFile(join(root, "a.tex"), "resolved\n");
+  git(root, "add", "a.tex");
+}
+
+describe("GitRepository finish merge", () => {
+  it("finishes a resolved merge with two parents and no Conflicts list in the message", async () => {
+    const root = await mergeOneConflict();
+    await resolveAll(root);
+    expect(await (await GitRepository.open(root)).finishMerge()).toEqual({ ok: true });
+    expect(git(root, "rev-list", "--parents", "-1", "HEAD").trim().split(" ")).toHaveLength(3);
+    expect(git(root, "log", "-1", "--format=%B")).not.toContain("Conflicts");
+    expect(existsSync(join(root, ".git", "MERGE_HEAD"))).toBe(false);
+  });
+
+  it("finishes when nothing differs from HEAD", async () => {
+    const root = await mergeOneConflict();
+    git(root, "rm", "-q", "--cached", "clean.tex");
+    git(root, "reset", "-q", "HEAD", "--", "clean.tex");
+    await writeFile(join(root, "a.tex"), "ours\n");
+    git(root, "add", "a.tex");
+    expect(await (await GitRepository.open(root)).finishMerge()).toEqual({ ok: true });
+    expect(git(root, "rev-list", "--parents", "-1", "HEAD").trim().split(" ")).toHaveLength(3);
+  });
+
+  it("finishes a no-commit merge without conflicts", async () => {
+    const root = await makeMergeRepo({ "a.tex": "1\n" }, { "b.tex": "2\n" }, { "c.tex": "3\n" });
+    git(root, "merge", "--no-commit", "-q", "other");
+    expect(await (await GitRepository.open(root)).finishMerge()).toEqual({ ok: true });
+    expect(existsSync(join(root, ".git", "MERGE_HEAD"))).toBe(false);
+  });
+
+  it("finishes from a subfolder project with changes outside it", async () => {
+    const root = await makeMergeRepo(
+      { "paper/a.tex": "base\n", "out.tex": "base\n" },
+      { "paper/a.tex": "ours\n" },
+      { "paper/a.tex": "theirs\n", "out.tex": "theirs\n" },
+      "paper",
+    );
+    startMerge(root);
+    await writeFile(join(root, "paper", "a.tex"), "resolved\n");
+    git(root, "add", "paper/a.tex");
+    const repo = await GitRepository.open(join(root, "paper"));
+    expect(await repo.finishMerge()).toEqual({ ok: true });
+  });
+
+  it("refuses with unresolved files", async () => {
+    const root = await mergeOneConflict();
+    await expectRefused(root, (repo) => repo.finishMerge(), "Resolve every conflicted file first.");
+  });
+
+  it("refuses without a merge", async () => {
+    const root = await makeMergeRepo({ "a.tex": "1\n" }, {}, {});
+    await expectRefused(root, (repo) => repo.finishMerge(), "No merge is in progress.");
+  });
+
+  it("refuses markers staged from a terminal", async () => {
+    const root = await mergeOneConflict();
+    git(root, "add", "a.tex");
+    await expectRefused(root, (repo) => repo.finishMerge(), "a.tex still has conflict markers.");
+  });
+
+  it("refuses a plain commit during a merge", async () => {
+    const root = await mergeOneConflict();
+    await resolveAll(root);
+    await expectRefused(
+      root,
+      (repo) => repo.commit("merge"),
+      "A merge is in progress. Use Finish merge.",
+    );
+  });
+});
+
+describe("GitRepository abort merge", () => {
+  it("aborts after a merged file was edited, keeping the edit in the backup", async () => {
+    const root = await mergeOneConflict();
+    await writeFile(join(root, "clean.tex"), "theirs\nmy edit\n");
+    const { repo } = await openWithBackups(root);
+    const result = await repo.abortMerge();
+    expect(result.message).toBeNull();
+    expect(await readFile(join(root, "clean.tex"), "utf8")).toBe("base\n");
+    expect(existsSync(join(root, ".git", "MERGE_HEAD"))).toBe(false);
+    const backup = await backupFiles(result.backup);
+    expect(backup["files/clean.tex"]).toBe("theirs\nmy edit\n");
+    expect(backup["staged/clean.tex"]).toBe("theirs\n");
+  });
+
+  it("aborts with unresolved files and backs them up as they are", async () => {
+    const root = await mergeOneConflict();
+    const marked = await readFile(join(root, "a.tex"), "utf8");
+    const result = await (await openWithBackups(root)).repo.abortMerge();
+    expect(result.message).toBeNull();
+    expect(await readFile(join(root, "a.tex"), "utf8")).toBe("ours\n");
+    expect((await backupFiles(result.backup))["files/a.tex"]).toBe(marked);
+  });
+
+  it("keeps unstaged edits in untouched files", async () => {
+    const root = await makeMergeRepo(
+      { "a.tex": "base\n", "other.tex": "base\n" },
+      { "a.tex": "ours\n" },
+      { "a.tex": "theirs\n" },
+    );
+    startMerge(root);
+    await writeFile(join(root, "other.tex"), "local\n");
+    expect((await (await openWithBackups(root)).repo.abortMerge()).message).toBeNull();
+    expect(await readFile(join(root, "other.tex"), "utf8")).toBe("local\n");
+  });
+
+  it("backs up a staged change in an untouched file", async () => {
+    const root = await makeMergeRepo(
+      { "a.tex": "base\n", "other.tex": "base\n" },
+      { "a.tex": "ours\n" },
+      { "a.tex": "theirs\n" },
+    );
+    startMerge(root);
+    await writeFile(join(root, "other.tex"), "staged work\n");
+    git(root, "add", "other.tex");
+    const result = await (await openWithBackups(root)).repo.abortMerge();
+    expect(result.message).toBeNull();
+    expect((await backupFiles(result.backup))["files/other.tex"]).toBe("staged work\n");
+  });
+
+  it("backs up files outside the project folder", async () => {
+    const root = await makeMergeRepo(
+      { "paper/a.tex": "base\n", "out.tex": "base\n" },
+      { "paper/a.tex": "ours\n" },
+      { "paper/a.tex": "theirs\n", "out.tex": "theirs\n" },
+      "paper",
+    );
+    startMerge(root);
+    const result = await (await openWithBackups(join(root, "paper"))).repo.abortMerge();
+    expect(result.message).toBeNull();
+    const backup = await backupFiles(result.backup);
+    expect(backup["files/out.tex"]).toBe("theirs\n");
+    expect(Object.keys(backup)).toContain("files/paper/a.tex");
+  });
+
+  it("does not abort when the backup fails", async () => {
+    const root = await mergeOneConflict();
+    const file = join(await makeProject({ blocked: "x" }), "blocked");
+    const before = await snapshot(root);
+    const result = await (await GitRepository.open(root, { backupRoot: file })).abortMerge();
+    expect(result.backup).toBeNull();
+    expect(result.message).toContain("Couldn't save a backup, so nothing was changed.");
+    expect(await snapshot(root)).toEqual(before);
+  });
+
+  it("reports the backup when git refuses the abort", async () => {
+    const root = await makeMergeRepo(
+      { "a.tex": "base\n", "gone.tex": "base\n" },
+      { "a.tex": "ours\n" },
+      { "a.tex": "theirs\n", "gone.tex": null },
+    );
+    startMerge(root);
+    await writeFile(join(root, "gone.tex"), "recreated\n");
+    const result = await (await openWithBackups(root)).repo.abortMerge();
+    expect(result.message).toContain("Your files are saved in the backup.");
+    expect((await backupFiles(result.backup))["files/gone.tex"]).toBe("recreated\n");
+    expect(await readFile(join(root, "gone.tex"), "utf8")).toBe("recreated\n");
+    expect(existsSync(join(root, ".git", "MERGE_HEAD"))).toBe(true);
   });
 });

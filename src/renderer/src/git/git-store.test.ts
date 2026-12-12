@@ -50,6 +50,9 @@ function makeApi(overrides: Partial<GitApi> = {}) {
     gitStageAll: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitUnstageAll: vi.fn(() => Promise.resolve({ ok: true as const })),
     gitCommit: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitFinishMerge: vi.fn(() => Promise.resolve({ ok: true as const })),
+    gitAbortMerge: vi.fn(() => Promise.resolve({ ok: true, message: null, backedUp: true })),
+    gitShowBackup: vi.fn(() => Promise.resolve()),
     gitLog: vi.fn(() => Promise.resolve([])),
     gitCommitFiles: vi.fn(() => Promise.resolve([])),
     gitFetch: vi.fn(() => Promise.resolve({ ok: true as const })),
@@ -75,7 +78,10 @@ function makeApi(overrides: Partial<GitApi> = {}) {
   };
 }
 
-const EDITORS: EditorSession = { saveAll: () => Promise.resolve(true) };
+const EDITORS: EditorSession = {
+  saveAll: () => Promise.resolve(true),
+  runLocked: async (task) => ({ value: await task() }),
+};
 
 async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -113,7 +119,7 @@ describe("GitStore", () => {
   it("stage flushes buffers before staging", async () => {
     const { api } = makeApi();
     const saveAll = vi.fn(() => Promise.resolve(true));
-    const store = new GitStore(api, { saveAll });
+    const store = new GitStore(api, { ...EDITORS, saveAll });
     expect(await store.stage(["a.tex"])).toBe(true);
     expect(await store.stageAll()).toBe(true);
     expect(saveAll).toHaveBeenCalledTimes(2);
@@ -130,7 +136,7 @@ describe("GitStore", () => {
     ["stage all", (store: GitStore) => store.stageAll()],
   ])("%s does not stage when buffers cannot be saved", async (_, run) => {
     const { api } = makeApi();
-    const store = new GitStore(api, { saveAll: () => Promise.resolve(false) });
+    const store = new GitStore(api, { ...EDITORS, saveAll: () => Promise.resolve(false) });
     expect(await run(store)).toBe(false);
     expect(api.gitStage).not.toHaveBeenCalled();
     expect(api.gitStageAll).not.toHaveBeenCalled();
@@ -389,5 +395,53 @@ describe("GitStore commit draft", () => {
     expect(() => vi.advanceTimersByTime(DRAFT_WRITE_DELAY_MS)).not.toThrow();
     expect(await store.commit("x")).toBe(true);
     expect(store.getSnapshot().commitDraft).toBe("");
+  });
+});
+
+describe("GitStore merge", () => {
+  it("finishes only after the editors are saved", async () => {
+    const api = makeApi().api;
+    const store = new GitStore(api, { ...EDITORS, saveAll: () => Promise.resolve(false) });
+    expect(await store.finishMerge()).toBe(false);
+    expect(api.gitFinishMerge).not.toHaveBeenCalled();
+    expect(store.getSnapshot().error).toBe("Resolve save conflicts before finishing the merge");
+  });
+
+  it("aborts with the editors locked and raises the backup notice", async () => {
+    const api = makeApi().api;
+    const order: string[] = [];
+    vi.mocked(api.gitAbortMerge).mockImplementation(() => {
+      order.push("abort");
+      return Promise.resolve({ ok: true, message: null, backedUp: true });
+    });
+    const store = new GitStore(api, {
+      ...EDITORS,
+      runLocked: async (task) => {
+        order.push("lock");
+        const value = await task();
+        order.push("unlock");
+        return { value };
+      },
+    });
+    expect(await store.abortMerge()).toBe(true);
+    expect(order).toEqual(["lock", "abort", "unlock"]);
+    expect(store.getSnapshot().backupNotice).toBe(true);
+    store.dismissBackupNotice();
+    expect(store.getSnapshot().backupNotice).toBe(false);
+  });
+
+  it("keeps the error and the backup notice when the abort is refused", async () => {
+    const api = makeApi().api;
+    vi.mocked(api.gitAbortMerge).mockResolvedValue({ ok: false, message: "no", backedUp: true });
+    const store = new GitStore(api, EDITORS);
+    expect(await store.abortMerge()).toBe(false);
+    expect(store.getSnapshot()).toMatchObject({ error: "no", backupNotice: true, busy: false });
+  });
+
+  it("does not abort when the editors cannot be locked", async () => {
+    const api = makeApi().api;
+    const store = new GitStore(api, { ...EDITORS, runLocked: () => Promise.resolve(null) });
+    expect(await store.abortMerge()).toBe(false);
+    expect(api.gitAbortMerge).not.toHaveBeenCalled();
   });
 });

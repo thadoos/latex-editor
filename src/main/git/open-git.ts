@@ -1,6 +1,6 @@
 import { GitService } from "./git-service";
 import { watchGitMetadata } from "./git-watcher";
-import { GitRepository } from "./repository";
+import { GitRepository, type GitRepositoryOptions } from "./repository";
 
 export interface GitHandle {
   readonly service: GitService;
@@ -8,8 +8,12 @@ export interface GitHandle {
   readonly close: () => void;
 }
 
-export async function openGit(root: string, notify: () => void): Promise<GitHandle> {
-  const repository = await GitRepository.open(root);
+export async function openGit(
+  root: string,
+  notify: () => void,
+  options: GitRepositoryOptions = {},
+): Promise<GitHandle> {
+  const repository = await GitRepository.open(root, options);
   const service = new GitService(repository, notify);
   let watcher: { close(): void } | null = null;
   let closed = false;

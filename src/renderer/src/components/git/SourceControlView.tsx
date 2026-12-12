@@ -10,6 +10,7 @@ import { CommitBox } from "./CommitBox";
 import { GitEmptyState } from "./GitEmptyState";
 import { GitIcon, type GitIconName } from "./GitIcons";
 import { HistoryView } from "./HistoryView";
+import { BackupNotice, MergeBanner } from "./MergeBanner";
 import { SyncButton } from "./SyncButton";
 
 const SEGMENTS = [
@@ -128,8 +129,13 @@ export function SourceControlView() {
         <HistoryView />
       ) : (
         <>
-          <CommitBox staged={status.staged} />
-          {clean && (
+          <BackupNotice merging={merging} />
+          {merging ? (
+            <MergeBanner conflicted={conflicted.length} unresolved={status.unresolved} />
+          ) : (
+            <CommitBox staged={status.staged} />
+          )}
+          {clean && !merging && (
             <GitEmptyState
               icon="check"
               title="No changes"

@@ -3169,6 +3169,38 @@ input {
   padding: 0 10px 10px;
 }
 
+.scm-merge {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 10px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--control);
+}
+
+.scm-merge__title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.scm-merge__text {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.scm-merge__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scm-merge__actions .scm-commit__button {
+  flex: 1;
+  width: auto;
+}
+
 .scm-commit__button {
   display: flex;
   align-items: center;

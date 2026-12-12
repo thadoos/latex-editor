@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 import type {
+  GitAbortResult,
   GitActionResult,
   GitBranches,
   GitCommit,
@@ -157,6 +158,9 @@ const api: LatexAppApi = {
   gitUnstageAll: () => ipcRenderer.invoke(IpcChannel.gitUnstageAll) as Promise<GitActionResult>,
   gitCommit: (message) =>
     ipcRenderer.invoke(IpcChannel.gitCommit, message) as Promise<GitActionResult>,
+  gitFinishMerge: () => ipcRenderer.invoke(IpcChannel.gitFinishMerge) as Promise<GitActionResult>,
+  gitAbortMerge: () => ipcRenderer.invoke(IpcChannel.gitAbortMerge) as Promise<GitAbortResult>,
+  gitShowBackup: () => ipcRenderer.invoke(IpcChannel.gitShowBackup) as Promise<void>,
   gitLog: (request) => ipcRenderer.invoke(IpcChannel.gitLog, request) as Promise<GitCommit[]>,
   gitCommitFiles: (hash) =>
     ipcRenderer.invoke(IpcChannel.gitCommitFiles, hash) as Promise<GitCommitFile[]>,
