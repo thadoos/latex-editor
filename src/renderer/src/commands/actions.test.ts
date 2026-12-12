@@ -34,6 +34,7 @@ const WELCOME: WorkspaceSnapshot = {
   merging: false,
   unresolved: 0,
   conflicts: new Map(),
+  conflictCount: null,
   compile: {
     status: "idle",
     rootFile: null,

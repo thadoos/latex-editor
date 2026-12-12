@@ -1358,7 +1358,29 @@ input {
   color: var(--text);
 }
 
+.editor-stack {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.conflict-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.conflict-bar__text {
+  margin-right: auto;
+}
+
 .editor-body {
+  flex: 1;
   display: grid;
   min-height: 0;
 }

@@ -1,4 +1,10 @@
-import type { GitChangeKind, GitCommitFile } from "../../../../shared/git";
+import { isEditable } from "../../../../shared/file-types";
+import type {
+  GitChange,
+  GitChangeKind,
+  GitCommitFile,
+  GitConflictCode,
+} from "../../../../shared/git";
 
 export interface SplitPath {
   readonly name: string;
@@ -70,4 +76,19 @@ export function countKinds(files: readonly Pick<GitCommitFile, "kind">[]): reado
     kind,
     count: files.filter((file) => file.kind === kind).length,
   })).filter((entry) => entry.count > 0);
+}
+
+export function opensInEditor(change: GitChange, merging: boolean): boolean {
+  return (
+    merging &&
+    change.kind === "conflicted" &&
+    change.conflict?.code !== "DD" &&
+    isEditable(change.path)
+  );
+}
+
+export function conflictSummary(code: GitConflictCode): string {
+  if (code === "UU" || code === "AA") return "Changed on both machines";
+  if (code === "UD" || code === "DU") return "Deleted on one machine";
+  return "Renamed on one machine or both";
 }

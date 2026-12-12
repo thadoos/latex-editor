@@ -33,7 +33,12 @@ import {
 } from "../../../shared/git";
 import { DebouncedSaver } from "../editor/autosave";
 import { diagnosticsFor } from "../editor/diagnostics";
-import { setConflictMode } from "../editor/conflict-view";
+import {
+  conflictBlocks,
+  nextConflict,
+  previousConflict,
+  setConflictMode,
+} from "../editor/conflict-view";
 import { applyGitLineChanges } from "../editor/git-gutter";
 import {
   createLatexState,
@@ -74,6 +79,7 @@ export interface WorkspaceSnapshot {
   readonly merging: boolean;
   readonly unresolved: number;
   readonly conflicts: ReadonlyMap<string, GitConflict>;
+  readonly conflictCount: number | null;
   readonly compile: CompileState;
   readonly autoCompile: boolean;
   readonly error: string | null;
@@ -176,6 +182,7 @@ export class Workspace {
     merging: false,
     unresolved: 0,
     conflicts: new Map(),
+    conflictCount: null,
     compile: INITIAL_COMPILE_STATE,
     autoCompile: true,
     error: null,
@@ -441,6 +448,7 @@ export class Workspace {
       merging: false,
       unresolved: 0,
       conflicts: new Map(),
+      conflictCount: null,
       compile: INITIAL_COMPILE_STATE,
       autoCompile: project.autoCompile,
       error: null,
@@ -783,6 +791,21 @@ export class Workspace {
     }
   }
 
+  stepConflict(direction: "next" | "previous"): void {
+    const view = this.#view;
+    if (view === null) {
+      return;
+    }
+    const step = direction === "next" ? nextConflict : previousConflict;
+    step({
+      state: view.state,
+      dispatch: (transaction) => {
+        view.dispatch({ selection: transaction.newSelection, scrollIntoView: true });
+      },
+    });
+    view.focus();
+  }
+
   async reloadFromDisk(path: string): Promise<void> {
     if (this.#refusedWhileLocked()) {
       return;
@@ -988,6 +1011,7 @@ export class Workspace {
     const hooks: EditorHooks = {
       onStateChanged: (state) => {
         this.#states.set(path, state);
+        this.#refreshConflictCount();
       },
       onContentShift: () => {
         this.#emitEditorSync("quiet");
@@ -1124,6 +1148,19 @@ export class Workspace {
       this.#dispatchToStates((path) => ({
         effects: setConflictMode.of(this.#conflictMarkerSize(path)),
       }));
+      this.#refreshConflictCount();
+    }
+  }
+
+  #refreshConflictCount(): void {
+    const path = this.#snapshot.activePath;
+    const state = path === null ? undefined : this.#states.get(path);
+    const conflictCount =
+      path === null || state === undefined || this.#conflictMarkerSize(path) === null
+        ? null
+        : conflictBlocks(state).length;
+    if (conflictCount !== this.#snapshot.conflictCount) {
+      this.#update({ conflictCount });
     }
   }
 
@@ -1291,6 +1328,7 @@ export class Workspace {
   }
 
   #syncView(): void {
+    this.#refreshConflictCount();
     const view = this.#view;
     if (view === null) {
       return;

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { canCommit, countKinds, splitPath, statusLabel, statusLetter } from "./change-format";
+import {
+  conflictSummary,
+  opensInEditor,
+  canCommit,
+  countKinds,
+  splitPath,
+  statusLabel,
+  statusLetter,
+} from "./change-format";
 
 describe("splitPath", () => {
   it("splits a nested path into basename and directory", () => {
@@ -52,5 +60,33 @@ describe("countKinds", () => {
 
   it("returns nothing for no files", () => {
     expect(countKinds([])).toEqual([]);
+  });
+});
+
+describe("conflicted rows", () => {
+  const conflicted = (path: string, code: "UU" | "DD" = "UU") => ({
+    path,
+    originalPath: null,
+    kind: "conflicted" as const,
+    conflict: { code, resolution: "markers" as const, markerSize: 7 },
+  });
+
+  it("opens conflicted text files in the editor while merging", () => {
+    expect(opensInEditor(conflicted("a.tex"), true)).toBe(true);
+    expect(opensInEditor(conflicted("a.tex"), false)).toBe(false);
+    expect(opensInEditor(conflicted("a.png"), true)).toBe(false);
+    expect(opensInEditor(conflicted("a.tex", "DD"), true)).toBe(false);
+    expect(opensInEditor({ path: "a.tex", originalPath: null, kind: "modified" }, true)).toBe(
+      false,
+    );
+  });
+
+  it("describes what happened on each machine", () => {
+    expect(conflictSummary("UU")).toBe("Changed on both machines");
+    expect(conflictSummary("AA")).toBe("Changed on both machines");
+    expect(conflictSummary("UD")).toBe("Deleted on one machine");
+    expect(conflictSummary("DU")).toBe("Deleted on one machine");
+    expect(conflictSummary("DD")).toBe("Renamed on one machine or both");
+    expect(conflictSummary("AU")).toBe("Renamed on one machine or both");
   });
 });

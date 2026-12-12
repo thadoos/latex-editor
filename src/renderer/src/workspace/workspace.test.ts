@@ -1416,3 +1416,42 @@ describe("Workspace conflict mode", () => {
     expect(conflictBlocks(editor.view.state)).toHaveLength(0);
   });
 });
+
+describe("Workspace conflict count", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const BLOCK = "<<<<<<< HEAD\nO\n=======\nT\n>>>>>>> other\n";
+
+  it("counts the conflicts left in the active file", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH] });
+    await editor.changeOnDisk(`${BLOCK}mid\n${BLOCK}`);
+    await settle();
+    expect(editor.workspace.getSnapshot().conflictCount).toBe(2);
+
+    await editor.workspace.openFile("other.tex", "permanent");
+    expect(editor.workspace.getSnapshot().conflictCount).toBeNull();
+
+    await editor.workspace.openFile(PATH, "permanent");
+    editor.view.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: "x" } });
+    expect(editor.workspace.getSnapshot().conflictCount).toBe(0);
+  });
+
+  it("moves the cursor to the next and previous block", async () => {
+    const editor = await openWorkspace({ conflicts: [PATH] });
+    await editor.changeOnDisk(`${BLOCK}mid\n${BLOCK}`);
+    await settle();
+    const second = `${BLOCK}mid\n`.length;
+
+    editor.workspace.stepConflict("next");
+    expect(editor.view.state.selection.main.head).toBe(second);
+    editor.workspace.stepConflict("previous");
+    expect(editor.view.state.selection.main.head).toBe(0);
+  });
+});

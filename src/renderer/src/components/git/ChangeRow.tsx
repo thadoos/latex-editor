@@ -9,7 +9,7 @@ import {
 import { isOpenable } from "../../workspace/workspace";
 import { useWorkspace, useWorkspaceSnapshot } from "../../workspace/workspace-context";
 import { FileIcon } from "../FileIcon";
-import { splitPath, statusLabel, statusLetter } from "./change-format";
+import { opensInEditor, splitPath, statusLabel, statusLetter } from "./change-format";
 import { ConflictChoices } from "./ConflictChoices";
 import { FloatingMenu } from "./FloatingMenu";
 import { GitIcon, type GitIconName } from "./GitIcons";
@@ -109,7 +109,7 @@ export function ChangeRow({
   onResolve,
 }: ChangeRowProps) {
   const workspace = useWorkspace();
-  const { activePath } = useWorkspaceSnapshot();
+  const { activePath, merging } = useWorkspaceSnapshot();
   const [confirming, setConfirming] = useState(false);
   const { name, dir } = splitPath(change.path);
   const target = {
@@ -118,7 +118,15 @@ export function ChangeRow({
     originalPath: change.originalPath,
     staged,
   } as const;
-  const active = activePath === encodeDiffKey(target);
+  const inEditor = opensInEditor(change, merging);
+  const active = activePath === (inEditor ? change.path : encodeDiffKey(target));
+  const open = (mode: "preview" | "permanent") => {
+    if (inEditor) {
+      void workspace.openFile(change.path, mode);
+    } else {
+      workspace.openDiff(target, mode);
+    }
+  };
   const deletes = change.kind === "untracked";
   const discardVerb = deletes ? "Delete" : "Discard";
   const canOpen = change.kind !== "deleted" && isOpenable(change.path);
@@ -154,10 +162,10 @@ export function ChangeRow({
           className="tree__main scm-row__main"
           title={tooltip}
           onClick={() => {
-            workspace.openDiff(target, "preview");
+            open("preview");
           }}
           onDoubleClick={() => {
-            workspace.openDiff(target, "permanent");
+            open("permanent");
           }}
         >
           <FileIcon path={change.path} kind="file" />
