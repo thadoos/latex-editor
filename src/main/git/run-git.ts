@@ -38,8 +38,19 @@ export function timeoutFor(options: RunGitOptions): number {
   return options.readOnly === true ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
 }
 
-function signalGroup(child: { readonly pid?: number | undefined }, signal: NodeJS.Signals): void {
-  if (child.pid === undefined) return;
+function hasProcessGroups(platform: NodeJS.Platform): boolean {
+  return platform !== "win32";
+}
+
+export function stopGit(
+  child: { readonly pid?: number | undefined; kill(signal: NodeJS.Signals): boolean },
+  signal: NodeJS.Signals,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  if (child.pid === undefined || !hasProcessGroups(platform)) {
+    child.kill(signal);
+    return;
+  }
   try {
     process.kill(-child.pid, signal);
   } catch {
@@ -66,7 +77,7 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
         cwd: options.cwd,
         env,
         shell: false,
-        detached: true,
+        detached: hasProcessGroups(process.platform),
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
@@ -82,9 +93,9 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
     let killTimer: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
-      signalGroup(child, "SIGTERM");
+      stopGit(child, "SIGTERM");
       killTimer = setTimeout(() => {
-        signalGroup(child, "SIGKILL");
+        stopGit(child, "SIGKILL");
       }, KILL_GRACE_MS);
     }, timeoutFor(options));
     child.on("error", (error) => {
