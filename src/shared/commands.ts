@@ -6,6 +6,8 @@ export interface CommandDefinition {
 }
 
 export type AppShortcutId =
+  | "bold"
+  | "italic"
   | "save-and-compile"
   | "find-next"
   | "find-previous"
@@ -24,6 +26,8 @@ export interface ShortcutGroup {
 }
 
 export const appShortcuts: Readonly<Record<AppShortcutId, CommandDefinition>> = {
+  bold: { label: "Bold", accelerator: "CmdOrCtrl+B" },
+  italic: { label: "Italic", accelerator: "CmdOrCtrl+I" },
   "save-and-compile": { label: "Save All and Compile", accelerator: "CmdOrCtrl+S" },
   "find-next": { label: "Find Next", accelerator: "CmdOrCtrl+G" },
   "find-previous": { label: "Find Previous", accelerator: "CmdOrCtrl+Shift+G" },
@@ -46,7 +50,7 @@ export function commandDefinitions(
     "reveal-project": { label: isMac ? "Reveal in Finder" : "Show in Folder" },
     settings: { label: isMac ? "Settings…" : "Preferences…", accelerator: "CmdOrCtrl+," },
     "command-palette": { label: "Command Palette…", accelerator: "CmdOrCtrl+K" },
-    "toggle-sidebar": { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B" },
+    "toggle-sidebar": { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+Shift+B" },
     "show-source-control": { label: "Source Control", accelerator: "CmdOrCtrl+Alt+G" },
     "toggle-hidden-files": { label: "Toggle Hidden Files", accelerator: "CmdOrCtrl+Shift+." },
     "view-source": { label: "Source Only", accelerator: "CmdOrCtrl+Alt+1" },
@@ -90,7 +94,10 @@ const SHORTCUT_LAYOUT: readonly {
     title: "File",
     ids: ["new-project", "open-project", "switch-project", "save-pdf", "settings"],
   },
-  { title: "Edit", ids: ["find", "find-next", "find-previous", "find-in-project"] },
+  {
+    title: "Edit",
+    ids: ["bold", "italic", "find", "find-next", "find-previous", "find-in-project"],
+  },
   {
     title: "View",
     ids: [

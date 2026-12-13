@@ -26,6 +26,7 @@ import { latexCompletionSource, type IndexGetter } from "./completions";
 import { conflictExtension, nextConflict, previousConflict } from "./conflict-view";
 import { EDITOR_FONT_FAMILY } from "./font";
 import { gitGutter } from "./git-gutter";
+import { toggleBold, toggleItalic } from "./text-style";
 import { todoHighlight } from "./todo-highlight";
 import { vimCompartment, vimExtension } from "./vim";
 
@@ -157,6 +158,8 @@ export function latexExtensions(
       },
       { key: "F8", preventDefault: true, run: nextConflict },
       { key: "Shift-F8", preventDefault: true, run: previousConflict },
+      { key: "Mod-b", preventDefault: true, run: toggleBold },
+      { key: "Mod-i", preventDefault: true, run: toggleItalic },
       ...completionKeymap,
       ...defaultKeymap,
       ...historyKeymap,

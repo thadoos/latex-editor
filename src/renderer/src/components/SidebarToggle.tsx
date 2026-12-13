@@ -1,6 +1,11 @@
+import { commandDefinitions, formatAccelerator } from "../../../shared/commands";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 
-const SHORTCUT = window.latexApp.platform === "darwin" ? "⌘B" : "Ctrl+B";
+const { platform } = window.latexApp;
+const SHORTCUT = formatAccelerator(
+  commandDefinitions(platform)["toggle-sidebar"].accelerator ?? "",
+  platform,
+);
 
 export function SidebarToggle() {
   const workspace = useWorkspace();
