@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, symlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeProject } from "../test-support";
@@ -83,6 +83,20 @@ describe("writeProjectName", () => {
 
     await expect(writeProjectName(root, "Thesis")).rejects.toThrow(/not a JSON object/);
     await expect(readFile(join(root, ".latexapp.json"), "utf8")).resolves.toBe(content);
+  });
+
+  it("refuses to follow a symbolic link", async () => {
+    const outside = await makeProject({ "secret.json": '{"token":"secret"}' });
+    const root = await makeProject({});
+    const link = join(root, ".latexapp.json");
+    await symlink(join(outside, "secret.json"), link);
+
+    await expect(writeProjectName(root, "Thesis")).rejects.toThrow(/symbolic link/);
+
+    await expect(readFile(join(outside, "secret.json"), "utf8")).resolves.toBe(
+      '{"token":"secret"}',
+    );
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
   });
 });
 

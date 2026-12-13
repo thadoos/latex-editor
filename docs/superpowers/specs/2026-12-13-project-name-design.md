@@ -20,6 +20,7 @@ Let the user name a project instead of always showing its folder name.
 - Keys other than `name` are preserved, including unknown ones.
 - A missing file is created.
 - A file that is not a JSON object is left untouched and the rename fails with an error.
+- A symbolic link is left untouched and the rename fails with an error.
 
 ## Non-goals
 

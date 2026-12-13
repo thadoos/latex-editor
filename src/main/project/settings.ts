@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { SETTINGS_FILE_NAME } from "./ignore";
 import { writeFileAtomic } from "./text-files";
@@ -57,6 +57,9 @@ export function readProjectNameSync(root: string): string | null {
 async function readSettingsRecord(path: string): Promise<Record<string, unknown>> {
   let json: string;
   try {
+    if ((await lstat(path)).isSymbolicLink()) {
+      throw new Error(`${SETTINGS_FILE_NAME} is a symbolic link, so the name was not saved.`);
+    }
     json = await readFile(path, "utf8");
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
