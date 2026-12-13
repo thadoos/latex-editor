@@ -68,6 +68,9 @@ const api: LatexAppApi = {
   },
   readPdf: () => ipcRenderer.invoke(IpcChannel.readPdf) as Promise<PreviewDocument | null>,
   readPdfFile: (path) => ipcRenderer.invoke(IpcChannel.readPdfFile, path) as Promise<Uint8Array>,
+  readImageFile: (path) =>
+    ipcRenderer.invoke(IpcChannel.readImageFile, path) as Promise<Uint8Array>,
+  openExternal: (url) => ipcRenderer.invoke(IpcChannel.openExternal, url) as Promise<void>,
   createEntry: (parentDir, name, kind) =>
     ipcRenderer.invoke(IpcChannel.createEntry, parentDir, name, kind) as Promise<string>,
   importFiles: (files, targetDir) =>

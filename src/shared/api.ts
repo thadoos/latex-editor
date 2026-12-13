@@ -241,6 +241,8 @@ export interface LatexAppApi {
   requestCompile(options?: { readonly force: boolean }): void;
   readPdf(): Promise<PreviewDocument | null>;
   readPdfFile(path: string): Promise<Uint8Array>;
+  readImageFile(path: string): Promise<Uint8Array>;
+  openExternal(url: string): Promise<void>;
   createEntry(parentDir: string, name: string, kind: "file" | "directory"): Promise<string>;
   importFiles(files: readonly File[], targetDir: string): Promise<string[]>;
   readLog(): Promise<string>;
@@ -331,6 +333,8 @@ export const IpcChannel = {
   fileHistoryRequested: "file:history-requested",
   readFile: "file:read",
   readPdfFile: "file:read-pdf",
+  readImageFile: "file:read-image",
+  openExternal: "shell:open-external",
   createEntry: "file:create",
   importFiles: "file:import",
   writeFile: "file:write",

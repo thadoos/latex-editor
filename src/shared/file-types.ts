@@ -12,6 +12,8 @@ const EDITABLE_EXTENSIONS = new Set([
   "json",
 ]);
 
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);
+
 function extensionOf(path: string): string {
   return path.split(".").pop()?.toLowerCase() ?? "";
 }
@@ -26,6 +28,10 @@ export function isMarkdown(path: string): boolean {
 
 export function isPdf(path: string): boolean {
   return extensionOf(path) === "pdf";
+}
+
+export function isImage(path: string): boolean {
+  return IMAGE_EXTENSIONS.has(extensionOf(path));
 }
 
 export function isOpenable(path: string): boolean {

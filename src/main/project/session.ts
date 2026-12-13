@@ -11,7 +11,7 @@ import type {
   SyncTexBox,
   TextSearchResults,
 } from "../../shared/api";
-import { isEditable } from "../../shared/file-types";
+import { isEditable, isImage } from "../../shared/file-types";
 import { createBackup } from "../backup";
 import { Compiler } from "../compile/compiler";
 import { CompileScheduler } from "../compile/scheduler";
@@ -37,6 +37,8 @@ import {
 } from "./text-files";
 import { filterHiddenEntries, listDirectories, listFiles, readProjectTree } from "./tree";
 import { watchProject, type ProjectWatcher } from "./watcher";
+
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 export interface SessionEvents {
   readonly compileState: (state: CompileState) => void;
@@ -140,6 +142,18 @@ export class ProjectSession {
     const { text, format } = await readTextFile(absolute);
     this.#knownFiles.set(relativePath, { format, hash: hashOf(text) });
     return text;
+  }
+
+  async readImageFile(relativePath: string): Promise<Uint8Array> {
+    if (!isImage(relativePath)) {
+      throw new Error(`${relativePath} is not an image.`);
+    }
+    const absolute = await resolveRealProjectPath(this.root, relativePath);
+    const { size } = await stat(absolute);
+    if (size > MAX_IMAGE_BYTES) {
+      throw new Error(`${relativePath} is too large to show.`);
+    }
+    return new Uint8Array(await readFile(absolute));
   }
 
   async readPdfFile(relativePath: string): Promise<Uint8Array> {

@@ -190,3 +190,7 @@ markdown.renderer.rules.image = (tokens, index, options, env, renderer) => {
 export function renderMarkdown(text: string): string {
   return markdown.render(text);
 }
+
+export function parseMarkdown(text: string) {
+  return markdown.parse(text, {});
+}

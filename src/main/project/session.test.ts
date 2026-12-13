@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -150,5 +150,30 @@ describe("ProjectSession backups", () => {
 
     await expect(session.backupFile("gone.tex", join(root, "backups"))).resolves.toBeNull();
     await expect(readdir(root)).resolves.toEqual([]);
+  });
+});
+
+describe("ProjectSession images", () => {
+  it("reads project images", async () => {
+    const { session } = await openProject({ "a.png": "png" });
+
+    await expect(session.readImageFile("a.png")).resolves.toEqual(new TextEncoder().encode("png"));
+  });
+
+  it("refuses other files and paths outside the project", async () => {
+    const outside = await makeProject({ "secret.png": "secret" });
+    const { root, session } = await openProject({ "main.tex": "x" });
+    await symlink(join(outside, "secret.png"), join(root, "link.png"));
+
+    await expect(session.readImageFile("main.tex")).rejects.toThrow(/not an image/);
+    await expect(session.readImageFile("../x.png")).rejects.toThrow(/escapes/);
+    await expect(session.readImageFile("link.png")).rejects.toThrow(/outside/);
+  });
+
+  it("refuses an image over 20 MB", async () => {
+    const { root, session } = await openProject({ "main.tex": "x" });
+    await writeFile(join(root, "big.png"), Buffer.alloc(20 * 1024 * 1024 + 1));
+
+    await expect(session.readImageFile("big.png")).rejects.toThrow(/too large/);
   });
 });

@@ -11,6 +11,7 @@ import {
   type IpcMainInvokeEvent,
   type WebContents,
 } from "electron";
+import { isExternalUrl } from "../shared/external-url";
 import { IpcChannel, type ProjectInfo } from "../shared/api";
 import { parseDiffTarget, type GitConflictChoice, type GitLogRequest } from "../shared/git";
 import { addBibEntry, resolveBibEntry } from "./bib/bib-add";
@@ -357,6 +358,18 @@ export function registerIpc({
   handle(IpcChannel.readPdfFile, (_event, path) =>
     requireSession().readPdfFile(requireString(path, "path")),
   );
+
+  handle(IpcChannel.readImageFile, (_event, path) =>
+    requireSession().readImageFile(requireString(path, "path")),
+  );
+
+  handle(IpcChannel.openExternal, (_event, value) => {
+    const url = requireString(value, "url");
+    if (!isExternalUrl(url)) {
+      throw new Error("Only web and mail links can be opened");
+    }
+    return shell.openExternal(url);
+  });
 
   handle(IpcChannel.createEntry, (_event, parentDir, name, kind) =>
     requireSession().createEntry(
