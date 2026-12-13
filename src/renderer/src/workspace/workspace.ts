@@ -24,7 +24,7 @@ import type {
   TextMatch,
   TextSearchResults,
 } from "../../../shared/api";
-import { isEditable, isOpenable, isPdf } from "../../../shared/file-types";
+import { isEditable, isMarkdown, isOpenable, isPdf } from "../../../shared/file-types";
 
 function lineStart(doc: Text, line: number): SelectionRange {
   return EditorSelection.cursor(doc.line(Math.min(Math.max(line, 1), doc.lines)).from);
@@ -57,6 +57,7 @@ import {
   lockExtension,
   type EditorHooks,
 } from "../editor/latex-extensions";
+import { createMarkdownState } from "../editor/markdown-extensions";
 import { defineVimCommands, vimCompartment, vimCursorSelection, vimExtension } from "../editor/vim";
 import {
   closeTab,
@@ -69,7 +70,7 @@ import {
   type Tabs,
 } from "./tabs";
 import { retainTabs, startSwitcher, stepSwitcher, type TabSwitcher } from "./tab-switcher";
-import { usesTextEditor } from "./tab-labels";
+import { canSyncToPdf, usesTextEditor } from "./tab-labels";
 import { locateWord, type PdfTextHint } from "../sync/locate-word";
 import { zoomedFontSize, type ZoomAction } from "../../../shared/zoom";
 
@@ -746,7 +747,7 @@ export class Workspace {
   async syncToPdf(): Promise<void> {
     const view = this.#view;
     const path = this.#snapshot.activePath;
-    if (view === null || path === null || !usesTextEditor(path)) {
+    if (view === null || path === null || !canSyncToPdf(path)) {
       return;
     }
     const head = view.state.selection.main.head;
@@ -1051,7 +1052,8 @@ export class Workspace {
         void this.syncToPdf();
       },
     };
-    return createLatexState(text, hooks, this.#vimMode(), this.#isLocked());
+    const create = isMarkdown(path) ? createMarkdownState : createLatexState;
+    return create(text, hooks, this.#vimMode(), this.#isLocked());
   }
 
   #vimMode(): boolean {

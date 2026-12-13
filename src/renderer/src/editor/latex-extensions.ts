@@ -10,7 +10,13 @@ import {
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { lintGutter } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Annotation, Compartment, EditorState, type Extension } from "@codemirror/state";
+import {
+  Annotation,
+  Compartment,
+  EditorState,
+  type Extension,
+  type StateCommand,
+} from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -120,10 +126,18 @@ export interface EditorHooks {
   readonly syncToPdf: () => void;
 }
 
-export function latexExtensions(
-  { onStateChanged, onDocChanged, onContentShift, getIndex, syncToPdf }: EditorHooks,
+export interface LanguageProfile {
+  readonly language: Extension;
+  readonly extras: Extension;
+  readonly bold: StateCommand;
+  readonly italic: StateCommand;
+}
+
+export function editorExtensions(
+  { onStateChanged, onDocChanged, onContentShift }: EditorHooks,
   vimMode: boolean,
   locked: boolean,
+  profile: LanguageProfile,
 ): Extension[] {
   return [
     lockCompartment.of(lockExtension(locked)),
@@ -141,25 +155,15 @@ export function latexExtensions(
     highlightSelectionMatches(),
     editorFindExtension(),
     EditorView.lineWrapping,
-    StreamLanguage.define(stex),
-    syntaxHighlighting(latexHighlight),
+    profile.language,
     editorTheme,
     conflictExtension(),
-    todoHighlight(),
-    autocompletion({ override: [latexCompletionSource(getIndex)], activateOnTyping: true }),
+    profile.extras,
     keymap.of([
-      {
-        key: "Mod-Alt-j",
-        preventDefault: true,
-        run: () => {
-          syncToPdf();
-          return true;
-        },
-      },
       { key: "F8", preventDefault: true, run: nextConflict },
       { key: "Shift-F8", preventDefault: true, run: previousConflict },
-      { key: "Mod-b", preventDefault: true, run: toggleBold },
-      { key: "Mod-i", preventDefault: true, run: toggleItalic },
+      { key: "Mod-b", preventDefault: true, run: profile.bold },
+      { key: "Mod-i", preventDefault: true, run: profile.italic },
       ...completionKeymap,
       ...defaultKeymap,
       ...historyKeymap,
@@ -181,11 +185,36 @@ export function latexExtensions(
   ];
 }
 
+function latexProfile({ getIndex, syncToPdf }: EditorHooks): LanguageProfile {
+  return {
+    language: [StreamLanguage.define(stex), syntaxHighlighting(latexHighlight)],
+    extras: [
+      todoHighlight(),
+      autocompletion({ override: [latexCompletionSource(getIndex)], activateOnTyping: true }),
+      keymap.of([
+        {
+          key: "Mod-Alt-j",
+          preventDefault: true,
+          run: () => {
+            syncToPdf();
+            return true;
+          },
+        },
+      ]),
+    ],
+    bold: toggleBold,
+    italic: toggleItalic,
+  };
+}
+
 export function createLatexState(
   text: string,
   hooks: EditorHooks,
   vimMode: boolean,
   locked: boolean,
 ) {
-  return EditorState.create({ doc: text, extensions: latexExtensions(hooks, vimMode, locked) });
+  return EditorState.create({
+    doc: text,
+    extensions: editorExtensions(hooks, vimMode, locked, latexProfile(hooks)),
+  });
 }

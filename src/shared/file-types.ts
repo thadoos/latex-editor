@@ -20,6 +20,10 @@ export function isEditable(path: string): boolean {
   return EDITABLE_EXTENSIONS.has(extensionOf(path));
 }
 
+export function isMarkdown(path: string): boolean {
+  return extensionOf(path) === "md";
+}
+
 export function isPdf(path: string): boolean {
   return extensionOf(path) === "pdf";
 }

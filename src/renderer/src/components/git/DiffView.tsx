@@ -76,12 +76,13 @@ function useDiffSides(target: GitDiffTarget | null): Loaded {
 }
 
 interface DiffEditorsProps {
+  readonly path: string;
   readonly sides: GitDiffSides;
   readonly mode: DiffMode;
   readonly hidden: boolean;
 }
 
-function DiffEditors({ sides, mode, hidden }: DiffEditorsProps) {
+function DiffEditors({ path, sides, mode, hidden }: DiffEditorsProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<() => void>(() => undefined);
 
@@ -90,7 +91,7 @@ function DiffEditors({ sides, mode, hidden }: DiffEditorsProps) {
     if (host === null) {
       return;
     }
-    const extensions = diffExtensions();
+    const extensions = diffExtensions(path);
     if (mode === "side-by-side") {
       const view = new MergeView({
         a: { doc: sides.original, extensions },
@@ -130,7 +131,7 @@ function DiffEditors({ sides, mode, hidden }: DiffEditorsProps) {
       measureRef.current = () => undefined;
       view.destroy();
     };
-  }, [sides, mode]);
+  }, [path, sides, mode]);
 
   useEffect(() => {
     if (!hidden) {
@@ -174,7 +175,7 @@ export function DiffView({ targetKey, hidden }: DiffViewProps) {
         <Segmented label="Diff layout" value={mode} options={MODES} onChange={setMode} />
       </div>
       <div className="diff-view__body">
-        {showEditors && <DiffEditors sides={sides} mode={mode} hidden={hidden} />}
+        {showEditors && <DiffEditors path={path} sides={sides} mode={mode} hidden={hidden} />}
         {placeholder !== null && (
           <p
             className={`diff-view__note ${loaded.status === "error" ? "diff-view__note--error" : ""}`}

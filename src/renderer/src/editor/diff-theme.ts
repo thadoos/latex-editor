@@ -1,7 +1,11 @@
+import { markdown } from "@codemirror/lang-markdown";
 import { StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
+import { GFM } from "@lezer/markdown";
+import { isMarkdown } from "../../../shared/file-types";
+import { codeLanguage } from "../markdown/code-language";
 import { editorTheme, latexHighlight } from "./latex-extensions";
 
 const tint = (token: string, percent: number): string =>
@@ -48,13 +52,15 @@ const diffTheme = EditorView.theme({
   ".cm-mergeViewEditors": { gap: "1px" },
 });
 
-export function diffExtensions(): Extension {
+export function diffExtensions(path: string): Extension {
   return [
     lineNumbers(),
     EditorState.readOnly.of(true),
     EditorView.editable.of(false),
     EditorView.lineWrapping,
-    StreamLanguage.define(stex),
+    isMarkdown(path)
+      ? markdown({ extensions: GFM, codeLanguages: codeLanguage })
+      : StreamLanguage.define(stex),
     syntaxHighlighting(latexHighlight),
     editorTheme,
     diffTheme,

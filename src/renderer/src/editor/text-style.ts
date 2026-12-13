@@ -76,3 +76,57 @@ function toggleCommand(name: string): StateCommand {
 export const toggleBold = toggleCommand("textbf");
 
 export const toggleItalic = toggleCommand("textit");
+
+function countStars(text: string): { readonly leading: number; readonly trailing: number } {
+  return {
+    leading: /^\**/.exec(text)?.[0].length ?? 0,
+    trailing: /\**$/.exec(text)?.[0].length ?? 0,
+  };
+}
+
+function toggleStars(width: 1 | 2): StateCommand {
+  return ({ state, dispatch }) => {
+    if (state.readOnly) {
+      return false;
+    }
+    const changes = state.changeByRange(({ from, to, anchor, head }) => {
+      const select = (start: number, end: number) =>
+        anchor > head ? EditorSelection.range(end, start) : EditorSelection.range(start, end);
+      const line = state.doc.lineAt(from);
+      const before = countStars(state.sliceDoc(line.from, from)).trailing;
+      const after = countStars(state.sliceDoc(to, state.doc.lineAt(to).to)).leading;
+      const selected = countStars(state.sliceDoc(from, to));
+      const inner = Math.min(selected.leading, selected.trailing, Math.floor((to - from) / 2));
+      const outer = Math.min(before, after);
+      const stars = inner + outer;
+      const active = width === 2 ? stars >= 2 : stars % 2 === 1;
+
+      if (!active) {
+        const mark = "*".repeat(width);
+        return {
+          changes: [
+            { from, insert: mark },
+            { from: to, insert: mark },
+          ],
+          range: select(from + width, to + width),
+        };
+      }
+
+      const inside = Math.min(inner, width);
+      const outside = width - inside;
+      return {
+        changes: [
+          { from: from - outside, to: from + inside },
+          { from: to - inside, to: to + outside },
+        ],
+        range: select(from - outside, to - outside - 2 * inside),
+      };
+    });
+    dispatch(state.update(changes, { scrollIntoView: true, userEvent: "input" }));
+    return true;
+  };
+}
+
+export const toggleMarkdownBold = toggleStars(2);
+
+export const toggleMarkdownItalic = toggleStars(1);
