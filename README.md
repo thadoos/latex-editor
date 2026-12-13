@@ -60,5 +60,5 @@ npm run dev
 ```
 
 - `npm run check` runs type checks, lint, format check and tests.
-- `npm run update:local` rebuilds and installs into `/Applications` (Apple silicon Macs).
+- `npm run update:local` rebuilds and reinstalls the app on macOS or Windows.
 - Publishing downloads: [docs/releasing.md](docs/releasing.md).

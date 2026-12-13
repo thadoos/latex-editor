@@ -21,6 +21,6 @@ Windows secrets the installer is unsigned, so SmartScreen warns on first run.
 
 ## Local builds
 
-- `npm run dist:local` builds an unpacked arm64 app in `release/mac-arm64`.
-- `npm run update:local` builds it and replaces the copy in `/Applications`.
+- `npm run dist:local` builds for this computer: an unpacked app on macOS, an installer on Windows.
+- `npm run update:local` builds it and replaces the installed copy.
 - `npm run dist` builds every target for the current OS without publishing.
