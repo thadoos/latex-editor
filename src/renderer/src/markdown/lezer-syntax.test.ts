@@ -13,6 +13,9 @@ const hooks = {
   onContentShift: () => undefined,
   getIndex: () => null,
   syncToPdf: () => undefined,
+  path: "notes.md",
+  followLink: () => undefined,
+  imageUrl: () => Promise.resolve(""),
 };
 
 function nodes(state: EditorState): string[] {
@@ -51,15 +54,15 @@ describe("markdown syntax", () => {
   });
 
   it("reads front matter only at the top", () => {
-    const top = createMarkdownState("---\na: 1\n---\n\ntext", hooks, false, false);
-    const rule = createMarkdownState("text\n\n---\n", hooks, false, false);
+    const top = createMarkdownState("---\na: 1\n---\n\ntext", hooks, false, false, false);
+    const rule = createMarkdownState("text\n\n---\n", hooks, false, false, false);
 
     expect(nodes(top)).toContain("FrontMatter");
     expect(nodes(rule)).not.toContain("FrontMatter");
   });
 
   it("works inside the editor and notices a block being closed later", () => {
-    const open = createMarkdownState("$$\na\nb\nc\nd", hooks, false, false);
+    const open = createMarkdownState("$$\na\nb\nc\nd", hooks, false, false, false);
     expect(nodes(open)).not.toContain("BlockMath");
 
     const closed = open.update({ changes: { from: open.doc.length, insert: "\n$$" } }).state;

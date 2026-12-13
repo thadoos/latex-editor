@@ -61,6 +61,7 @@ import {
   type EditorHooks,
 } from "../editor/latex-extensions";
 import { createMarkdownState } from "../editor/markdown-extensions";
+import { markdownLive, markdownModeCompartment } from "../editor/markdown-live";
 import { defineVimCommands, vimCompartment, vimCursorSelection, vimExtension } from "../editor/vim";
 import {
   closeTab,
@@ -1205,8 +1206,35 @@ export class Workspace {
         void this.syncToPdf();
       },
     };
-    const create = isMarkdown(path) ? createMarkdownState : createLatexState;
-    return create(text, hooks, this.#vimMode(), this.#isLocked());
+    if (!isMarkdown(path)) {
+      return createLatexState(text, hooks, this.#vimMode(), this.#isLocked());
+    }
+    const live = {
+      ...hooks,
+      path,
+      followLink: (href: string) => {
+        this.followLink(path, href);
+      },
+      imageUrl: (image: string) => this.imageUrl(image),
+    };
+    return createMarkdownState(
+      text,
+      live,
+      this.#vimMode(),
+      this.#isLocked(),
+      this.#isLiveEditing(),
+    );
+  }
+
+  #isLiveEditing(): boolean {
+    return this.#snapshot.layout.markdownEditMode === "live";
+  }
+
+  #applyMarkdownMode(): void {
+    const effects = markdownModeCompartment.reconfigure(
+      this.#isLiveEditing() ? markdownLive() : [],
+    );
+    this.#dispatchToStates((path) => (isMarkdown(path) ? { effects } : {}));
   }
 
   #vimMode(): boolean {
@@ -1540,9 +1568,13 @@ export class Workspace {
       (patch.openPaths !== undefined && patch.openPaths !== this.#snapshot.openPaths) ||
       (patch.activePath !== undefined && patch.activePath !== this.#snapshot.activePath);
     const wasVimMode = this.#vimMode();
+    const wasLiveEditing = this.#isLiveEditing();
     this.#snapshot = { ...this.#snapshot, ...patch };
     if (wasVimMode !== this.#vimMode()) {
       this.#applyVimMode();
+    }
+    if (wasLiveEditing !== this.#isLiveEditing()) {
+      this.#applyMarkdownMode();
     }
     if (tabsChanged) {
       const { openPaths, activePath } = this.#snapshot;

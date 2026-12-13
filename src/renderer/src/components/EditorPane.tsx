@@ -1,8 +1,10 @@
 import { EditorView } from "@codemirror/view";
+import "katex/dist/katex.min.css";
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { isPdf } from "../workspace/workspace";
 import { diffTabLabel, usesTextEditor } from "../workspace/tab-labels";
 import { isMarkdown } from "../../../shared/file-types";
+import "../markdown/markdown.css";
 import { isDiffKey } from "../../../shared/git";
 import { openEditorFind, stepEditorFind } from "../find/editor-find";
 import { paneRegistry } from "../panes/pane-registry";

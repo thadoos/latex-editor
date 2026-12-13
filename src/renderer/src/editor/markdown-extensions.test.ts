@@ -2,16 +2,18 @@ import { syntaxTree } from "@codemirror/language";
 import { EditorState, type StateCommand } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { canSyncToPdf } from "../workspace/tab-labels";
-import type { EditorHooks } from "./latex-extensions";
-import { createMarkdownState } from "./markdown-extensions";
+import { createMarkdownState, type LiveHooks } from "./markdown-extensions";
 import { toggleMarkdownBold, toggleMarkdownItalic } from "./text-style";
 
-const hooks: EditorHooks = {
+const hooks: LiveHooks = {
   onStateChanged: () => undefined,
   onDocChanged: () => undefined,
   onContentShift: () => undefined,
   getIndex: () => null,
   syncToPdf: () => undefined,
+  path: "notes.md",
+  followLink: () => undefined,
+  imageUrl: () => Promise.resolve(""),
 };
 
 function run(command: StateCommand, doc: string, from: number, to: number): string {
@@ -37,7 +39,7 @@ describe("markdown editor setup", () => {
   });
 
   it("parses markdown, not stex", () => {
-    const state = createMarkdownState("# Title\n\n50% done", hooks, false, false);
+    const state = createMarkdownState("# Title\n\n50% done", hooks, false, false, false);
 
     expect(syntaxTree(state).topNode.firstChild?.name).toBe("ATXHeading1");
   });

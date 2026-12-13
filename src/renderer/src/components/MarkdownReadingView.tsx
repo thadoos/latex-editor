@@ -1,8 +1,6 @@
-import "katex/dist/katex.min.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { openEditorFind, stepEditorFind } from "../find/editor-find";
 import { hydrateImages } from "../markdown/hydrate-images";
-import "../markdown/markdown.css";
 import { renderMarkdown } from "../markdown/render";
 import { lineForOffset, offsetForLine, type LineBlock } from "../markdown/scroll";
 import { paneRegistry } from "../panes/pane-registry";
