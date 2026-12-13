@@ -56,6 +56,10 @@ export function commandDefinitions(
     "view-source": { label: "Source Only", accelerator: "CmdOrCtrl+Alt+1" },
     "view-split": { label: "Source and Preview", accelerator: "CmdOrCtrl+Alt+2" },
     "view-preview": { label: "Preview Only", accelerator: "CmdOrCtrl+Alt+3" },
+    "toggle-markdown-reading": {
+      label: "Toggle Reading View",
+      accelerator: isMac ? "CmdOrCtrl+E" : "CmdOrCtrl+Shift+E",
+    },
     "zoom-in": { label: "Zoom In", accelerator: "CmdOrCtrl+=" },
     "zoom-out": { label: "Zoom Out", accelerator: "CmdOrCtrl+-" },
     "zoom-reset": { label: "Reset Zoom", accelerator: "CmdOrCtrl+0" },
@@ -108,6 +112,7 @@ const SHORTCUT_LAYOUT: readonly {
       "view-source",
       "view-split",
       "view-preview",
+      "toggle-markdown-reading",
       "zoom-in",
       "zoom-out",
       "zoom-reset",

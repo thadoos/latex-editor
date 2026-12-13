@@ -88,12 +88,18 @@ export type UpdateChannel = "stable" | "beta";
 export type SidebarStyle = "translucent" | "opaque";
 export type InterfaceStyle = "cards" | "flat";
 export type ViewMode = "source" | "split" | "preview";
+
+export type MarkdownEditMode = "source" | "live";
+
+export type MarkdownMode = MarkdownEditMode | "reading";
 export type AppIcon = "xl" | "braces";
 
 export interface ProjectLayout {
   readonly sidebarWidth: number;
   readonly editorFraction: number;
   readonly viewMode: ViewMode;
+  readonly markdownMode: MarkdownMode;
+  readonly markdownEditMode: MarkdownEditMode;
   readonly openPaths: readonly string[];
   readonly activePath: string | null;
 }
@@ -147,6 +153,7 @@ export type MenuCommand =
   | "view-source"
   | "view-split"
   | "view-preview"
+  | "toggle-markdown-reading"
   | "zoom-in"
   | "zoom-out"
   | "zoom-reset"

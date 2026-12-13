@@ -123,3 +123,13 @@ describe("shortcutGroups", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 });
+
+describe("the reading view shortcut", () => {
+  it.each([
+    ["darwin", "CmdOrCtrl+E"],
+    ["win32", "CmdOrCtrl+Shift+E"],
+    ["linux", "CmdOrCtrl+Shift+E"],
+  ])("on %s avoids Vim's Ctrl+E", (platform, accelerator) => {
+    expect(commandDefinitions(platform)["toggle-markdown-reading"].accelerator).toBe(accelerator);
+  });
+});

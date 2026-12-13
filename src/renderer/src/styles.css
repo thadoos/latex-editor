@@ -1389,6 +1389,28 @@ input {
   min-height: 0;
 }
 
+.markdown-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.markdown-bar__name {
+  flex: 1;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app[data-interface="flat"] .markdown-bar {
+  border-bottom: none;
+}
+
 .conflict-bar {
   display: flex;
   flex-wrap: wrap;

@@ -23,6 +23,7 @@ import type {
   UpdateStatus,
   TextMatch,
   TextSearchResults,
+  MarkdownMode,
 } from "../../../shared/api";
 import { isEditable, isMarkdown, isOpenable, isPdf } from "../../../shared/file-types";
 
@@ -122,6 +123,8 @@ export const DEFAULT_LAYOUT: ProjectLayout = {
   sidebarWidth: 232,
   editorFraction: 0.5,
   viewMode: "split",
+  markdownMode: "live",
+  markdownEditMode: "live",
   openPaths: [],
   activePath: null,
 };
@@ -419,6 +422,24 @@ export class Workspace {
     this.#update({ dialog });
   }
 
+  setMarkdownMode(mode: MarkdownMode): void {
+    this.setLayout(
+      mode === "reading" ? { markdownMode: mode } : { markdownMode: mode, markdownEditMode: mode },
+    );
+  }
+
+  toggleMarkdownReading(): void {
+    const { markdownMode, markdownEditMode } = this.#snapshot.layout;
+    this.setMarkdownMode(markdownMode === "reading" ? markdownEditMode : "reading");
+  }
+
+  leaveReading(): void {
+    const { markdownMode, markdownEditMode } = this.#snapshot.layout;
+    if (markdownMode === "reading") {
+      this.setMarkdownMode(markdownEditMode);
+    }
+  }
+
   setLayout(patch: Partial<ProjectLayout>): void {
     this.#update({ layout: { ...this.#snapshot.layout, ...patch } });
     this.#scheduleLayoutSave();
@@ -668,6 +689,9 @@ export class Workspace {
     if (view === null || this.#snapshot.activePath !== path) {
       return;
     }
+    if (isMarkdown(path)) {
+      this.leaveReading();
+    }
     const selection = select(view.state.doc);
     view.dispatch({
       selection,
@@ -717,6 +741,9 @@ export class Workspace {
       return;
     }
     if (match !== undefined) {
+      if (isMarkdown(path)) {
+        this.leaveReading();
+      }
       const doc = view.state.doc;
       const line = doc.line(Math.min(match.line, doc.lines));
       const from = Math.min(line.from + match.column, line.to);

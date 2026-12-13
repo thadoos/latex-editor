@@ -104,6 +104,8 @@ export function installApplicationMenu({
         command("view-split"),
         command("view-preview"),
         { type: "separator" },
+        command("toggle-markdown-reading"),
+        { type: "separator" },
         command("zoom-in"),
         command("zoom-out"),
         command("zoom-reset"),

@@ -2,11 +2,13 @@ import { EditorView } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { isPdf } from "../workspace/workspace";
 import { diffTabLabel, usesTextEditor } from "../workspace/tab-labels";
+import { isMarkdown } from "../../../shared/file-types";
 import { isDiffKey } from "../../../shared/git";
 import { openEditorFind, stepEditorFind } from "../find/editor-find";
 import { paneRegistry } from "../panes/pane-registry";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { EditorFindBar } from "./find/EditorFindBar";
+import { MarkdownBar } from "./MarkdownBar";
 import { ConflictBar } from "./git/ConflictBar";
 import { DiffView } from "./git/DiffView";
 import { PdfFileView } from "./PdfFileView";
@@ -167,6 +169,7 @@ export function EditorPane() {
       </div>
       <div className="editor-stack">
         <ConflictBar />
+        {activePath !== null && isMarkdown(activePath) && <MarkdownBar path={activePath} />}
         <div className="editor-body">
           <div
             className="editor-host"

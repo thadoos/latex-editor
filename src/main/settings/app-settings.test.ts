@@ -68,6 +68,8 @@ describe("parseAppSettings", () => {
             sidebarWidth: 9999,
             editorFraction: 0.3,
             viewMode: "preview",
+            markdownMode: "live" as const,
+            markdownEditMode: "live" as const,
             openPaths: ["main.tex", 1],
           },
           "/b": "broken",
@@ -94,6 +96,8 @@ describe("parseAppSettings", () => {
           sidebarWidth: 480,
           editorFraction: 0.3,
           viewMode: "preview",
+          markdownMode: "live" as const,
+          markdownEditMode: "live" as const,
           openPaths: ["main.tex"],
           activePath: null,
         },
@@ -160,6 +164,8 @@ describe("AppSettingsStore", () => {
       sidebarWidth: 220,
       editorFraction: 0.5,
       viewMode: "split" as const,
+      markdownMode: "live" as const,
+      markdownEditMode: "live" as const,
       openPaths: ["main.tex"],
       activePath: "main.tex",
     };
@@ -181,6 +187,8 @@ describe("AppSettingsStore", () => {
       sidebarWidth: 220,
       editorFraction: 0.5,
       viewMode: "split" as const,
+      markdownMode: "live" as const,
+      markdownEditMode: "live" as const,
       openPaths: [],
       activePath: null,
     };
@@ -199,6 +207,8 @@ describe("AppSettingsStore", () => {
       sidebarWidth: 220,
       editorFraction: 0.5,
       viewMode: "split" as const,
+      markdownMode: "live" as const,
+      markdownEditMode: "live" as const,
       openPaths: [],
       activePath: null,
     };
@@ -207,5 +217,25 @@ describe("AppSettingsStore", () => {
     await store.removeRecentProject("/a");
     expect(store.current.recentProjects).toEqual([]);
     expect(store.current.projectLayouts).toEqual({ "/a": layout });
+  });
+});
+
+describe("markdown mode in a project layout", () => {
+  const parse = (layout: object) =>
+    parseAppSettings(JSON.stringify({ projectLayouts: { "/a": layout } })).projectLayouts["/a"];
+
+  it("defaults to live when missing or unknown", () => {
+    expect(parse({})).toMatchObject({ markdownMode: "live", markdownEditMode: "live" });
+    expect(parse({ markdownMode: "x", markdownEditMode: "reading" })).toMatchObject({
+      markdownMode: "live",
+      markdownEditMode: "live",
+    });
+  });
+
+  it("keeps stored modes", () => {
+    expect(parse({ markdownMode: "reading", markdownEditMode: "source" })).toMatchObject({
+      markdownMode: "reading",
+      markdownEditMode: "source",
+    });
   });
 });

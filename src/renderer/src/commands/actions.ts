@@ -5,6 +5,7 @@ import {
   formatAccelerator,
   type CommandDefinition,
 } from "../../../shared/commands";
+import { isMarkdown } from "../../../shared/file-types";
 import { canSyncToPdf } from "../workspace/tab-labels";
 import type { ZoomAction } from "../../../shared/zoom";
 import { paneRegistry } from "../panes/pane-registry";
@@ -37,6 +38,9 @@ const inProject = ({ project }: WorkspaceSnapshot) => project !== null;
 
 const hasPane = ({ project, activePath, layout }: WorkspaceSnapshot) =>
   project !== null && (activePath !== null || layout.viewMode !== "source");
+
+const isMarkdownActive = ({ project, activePath }: WorkspaceSnapshot) =>
+  project !== null && activePath !== null && isMarkdown(activePath);
 
 const zoomBehaviour = (action: ZoomAction): ActionBehaviour => ({
   available: hasPane,
@@ -157,6 +161,14 @@ const BEHAVIOURS: Readonly<Record<ActionId, ActionBehaviour>> = {
     available: inProject,
     run: (workspace) => {
       workspace.setLayout({ viewMode: "preview" });
+    },
+  },
+  "toggle-markdown-reading": {
+    available: isMarkdownActive,
+    run: (workspace) => {
+      if (isMarkdownActive(workspace.getSnapshot())) {
+        workspace.toggleMarkdownReading();
+      }
     },
   },
   "pin-tab": {

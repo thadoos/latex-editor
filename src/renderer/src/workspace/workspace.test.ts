@@ -1478,3 +1478,52 @@ describe("Workspace conflict count", () => {
     expect(editor.view.state.selection.main.head).toBe(0);
   });
 });
+
+describe("Workspace markdown modes", () => {
+  const NOTES = "notes.md";
+  const mode = (workspace: Workspace) => workspace.getSnapshot().layout.markdownMode;
+
+  async function openNotes() {
+    const editor = await openWorkspace({ files: [NOTES] });
+    await editor.workspace.openFile(NOTES, "permanent");
+    return editor;
+  }
+
+  it("toggles reading and returns to the last editing mode", async () => {
+    const { workspace } = await openNotes();
+    workspace.setMarkdownMode("source");
+
+    workspace.toggleMarkdownReading();
+    expect(mode(workspace)).toBe("reading");
+    workspace.toggleMarkdownReading();
+    expect(mode(workspace)).toBe("source");
+  });
+
+  it("leaves reading to show a line or a search match", async () => {
+    const { workspace } = await openNotes();
+
+    workspace.setMarkdownMode("reading");
+    await workspace.revealLine(NOTES, 1);
+    expect(mode(workspace)).toBe("live");
+
+    workspace.setMarkdownMode("reading");
+    await workspace.openMatch(NOTES, {
+      path: NOTES,
+      line: 1,
+      column: 0,
+      length: 0,
+      preview: "",
+      previewColumn: 0,
+    });
+    expect(mode(workspace)).toBe("live");
+  });
+
+  it("stays in reading when a file is only opened", async () => {
+    const { workspace } = await openNotes();
+    workspace.setMarkdownMode("reading");
+
+    await workspace.openMatch(NOTES);
+
+    expect(mode(workspace)).toBe("reading");
+  });
+});
