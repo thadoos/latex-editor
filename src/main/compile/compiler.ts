@@ -1,5 +1,5 @@
-import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, isAbsolute, join, posix, relative, resolve } from "node:path";
+import { lstat, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { BUILD_DIR_NAME } from "../project/ignore";
 import type { Problem } from "../../shared/api";
 import type { ProjectSettings } from "../project/settings";
@@ -85,6 +85,14 @@ async function readOptional(path: string): Promise<Buffer | null> {
   }
 }
 
+async function modifiedAt(path: string): Promise<bigint | null> {
+  try {
+    return (await stat(path, { bigint: true })).mtimeNs;
+  } catch {
+    return null;
+  }
+}
+
 function jobNameOf(rootFile: string): string {
   return basename(rootFile, posix.extname(rootFile));
 }
@@ -102,10 +110,11 @@ async function removeRootBuildState(
   const recorded = await readOptional(join(buildDir, `${jobName}.fls`));
   const lines = recorded?.toString("utf8").split(/\r?\n/) ?? [];
   const pwd = lines.find((line) => line.startsWith("PWD "))?.slice("PWD ".length);
-  const stale = new Set([
-    join(buildDir, `${jobName}.aux`),
-    join(buildDir, `${jobName}.fdb_latexmk`),
-  ]);
+  const stale = new Set(
+    ["aux", "fdb_latexmk", "fls", "log"].map((extension) =>
+      join(buildDir, `${jobName}.${extension}`),
+    ),
+  );
   for (const line of lines) {
     const path = /^(?:INPUT|OUTPUT) (.+\.aux)$/.exec(line)?.[1];
     if (path === undefined) {
@@ -117,7 +126,15 @@ async function removeRootBuildState(
       stale.add(resolved);
     }
   }
-  await Promise.all([...stale].map((path) => rm(path, { force: true })));
+  const realBuildDir = await realpath(buildDir);
+  await Promise.all(
+    [...stale].map(async (path) => {
+      const parent = await realpath(dirname(path)).catch(() => null);
+      if (parent !== null && isInside(realBuildDir, parent)) {
+        await rm(path, { force: true });
+      }
+    }),
+  );
 }
 
 async function ensureRealDirectory(path: string): Promise<void> {
@@ -214,8 +231,14 @@ export class Compiler {
       });
     };
 
+    const logPath = join(this.buildDir, `${jobNameOf(rootFile)}.log`);
+    const logModifiedBefore = await modifiedAt(logPath);
     let result = await runWith(options.force);
-    if (result.exitCode !== 0 && !result.timedOut && this.#succeededRoots.has(rootFile)) {
+    if (
+      result.exitCode !== 0 &&
+      !result.timedOut &&
+      (this.#succeededRoots.has(rootFile) || (await modifiedAt(logPath)) === logModifiedBefore)
+    ) {
       await removeRootBuildState(this.sources.root, this.buildDir, jobNameOf(rootFile));
       result = await runWith(options.force);
     }

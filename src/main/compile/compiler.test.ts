@@ -76,18 +76,19 @@ async function compilerFor(
 ) {
   const root = await makeProject(files);
   const tree = await readProjectTree(root);
-  const compiler = new Compiler({
-    root,
-    tex: () => Promise.resolve(tex),
-    settings: () => DEFAULT_SETTINGS,
-    activeFile: () => null,
-    texFiles: () => listFiles(tree).filter((file) => file.endsWith(".tex")),
-    directories: () => listDirectories(tree),
-    readText: (path) => Promise.resolve(files[path] ?? null),
-    timeoutMs: 60_000,
-    ...overrides,
-  });
-  return { root, compiler };
+  const createCompiler = () =>
+    new Compiler({
+      root,
+      tex: () => Promise.resolve(tex),
+      settings: () => DEFAULT_SETTINGS,
+      activeFile: () => null,
+      texFiles: () => listFiles(tree).filter((file) => file.endsWith(".tex")),
+      directories: () => listDirectories(tree),
+      readText: (path) => Promise.resolve(files[path] ?? null),
+      timeoutMs: 60_000,
+      ...overrides,
+    });
+  return { root, compiler: createCompiler(), createCompiler };
 }
 
 describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
@@ -324,6 +325,55 @@ describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
       await writeFile(join(root, "a.tex"), rootDocument("x", "\\notacommand\n"));
       expect((await compiler.compile()).status).toBe("failed");
       expect(presentAtRunStart).toEqual([files, ["b.aux", "b.fdb_latexmk", "sections/y.aux"]]);
+    }, 90_000);
+
+    it.each([false, true])(
+      "recovers a root left stuck by a stub aux file, even in a new session (force: %s)",
+      async (force) => {
+        const { root, compiler, createCompiler } = await compilerFor({
+          "main.tex":
+            "\\documentclass{article}\n\\begin{document}\nSee \\cite{k}.\n\\bibliographystyle{plain}\n\\bibliography{refs}\n\\end{document}\n",
+          "refs.bib": "@misc{k, author = {Knuth}, title = {Notes}, year = {1984}}\n",
+        });
+        expect((await compiler.compile()).status).toBe("success");
+        await writeFile(
+          join(root, ".latexapp-build", "main.aux"),
+          "\\relax \n\\gdef \\@abspage@last{1}\n",
+        );
+        const outcome = await createCompiler().compile({ force });
+        expect(outcome.status).not.toBe("failed");
+      },
+      90_000,
+    );
+
+    it("compiles a root with an ordinary LaTeX error only once when it never succeeded", async () => {
+      const { compiler } = await compilerFor({
+        "main.tex": "\\documentclass{article}\n\\begin{document}\n\\notacommand\n\\end{document}\n",
+      });
+      let runsOfMain = 0;
+      runs.before = (args) => {
+        if (args.includes("main.tex")) {
+          runsOfMain += 1;
+        }
+        return Promise.resolve();
+      };
+      expect((await compiler.compile({ force: true })).status).toBe("failed");
+      expect(runsOfMain).toBe(1);
+    }, 90_000);
+
+    it("never deletes aux files outside the build folder through a symlink", async () => {
+      const outside = await makeProject({ "victim.aux": "\\relax\n" });
+      const { root, compiler } = await compilerFor({
+        "a.tex": "\\documentclass{article}\n\\begin{document}\nx\n\\end{document}\n",
+      });
+      expect((await compiler.compile()).status).toBe("success");
+      await symlink(outside, join(root, ".latexapp-build", "link"));
+      await writeFile(
+        join(root, "a.tex"),
+        "\\documentclass{article}\n\\begin{document}\n\\input{.latexapp-build/link/victim.aux}\n\\notacommand\n\\end{document}\n",
+      );
+      expect((await compiler.compile()).status).toBe("failed");
+      expect(await readFile(join(outside, "victim.aux"), "utf8")).toBe("\\relax\n");
     }, 90_000);
   });
 });
