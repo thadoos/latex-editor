@@ -38,6 +38,7 @@ The app uses your existing TeX. If it finds none, it offers to install TinyTeX f
 - **Engine:** pdfLaTeX by default. Override with `% !TEX program = xelatex` or `lualatex`.
 - **Citations:** add a bibliography entry from a DOI, arXiv ID or BibTeX.
 - **Git:** install git to use Source Control. If it says it is off, click **Trust this folder**.
+- **Markdown:** `.md` files have Source, Live and Reading views. `⌘E` (`Ctrl+Shift+E` on Windows and Linux) toggles Reading.
 
 ## Shortcuts
 

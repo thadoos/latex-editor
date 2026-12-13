@@ -35,6 +35,6 @@ export const liveTheme = EditorView.theme({
     borderTop: "1px solid var(--hairline)",
   },
   ".cm-md-task": { margin: "0 0.4em 0 0", verticalAlign: "middle" },
-  ".cm-md-block": { padding: "2px 2px 2px 6px", cursor: "text" },
+  ".cm-md-block": { padding: "2px 2px 2px 6px", cursor: "text", whiteSpace: "normal" },
   ".cm-md-block > :last-child": { marginBottom: "0" },
 });

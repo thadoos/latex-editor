@@ -9,9 +9,11 @@ import {
   type Extension,
 } from "@codemirror/state";
 import { EditorView, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { getCM } from "@replit/codemirror-vim";
 import { liveContext } from "./context";
 import { blockEntry, liveLayout, type LiveLayout } from "./decorations";
 import { liveTheme } from "./theme";
+import { lineBeforeSkip } from "./vim-lines";
 
 export { toggleTask } from "./toggle-task";
 
@@ -87,6 +89,38 @@ function moveIntoBlock(forward: boolean) {
   };
 }
 
+const patchedAdapters = new WeakSet();
+
+function keepVimOutOfSkips(view: EditorView): void {
+  const adapter = getCM(view);
+  if (adapter === null || patchedAdapters.has(adapter)) {
+    return;
+  }
+  patchedAdapters.add(adapter);
+  const findPosV = adapter.findPosV.bind(adapter);
+  adapter.findPosV = (start, amount, unit, goalColumn) => {
+    const found = findPosV(start, amount, unit, goalColumn);
+    const blocks = view.state.field(layoutField, false)?.blocks ?? [];
+    const line =
+      unit === "line"
+        ? lineBeforeSkip(view.state.doc, blocks, start.line, found.line, amount)
+        : null;
+    return line === null ? found : Object.assign(found, { line });
+  };
+}
+
+const vimTracker = ViewPlugin.fromClass(
+  class {
+    constructor(view: EditorView) {
+      keepVimOutOfSkips(view);
+    }
+
+    update({ view }: ViewUpdate) {
+      keepVimOutOfSkips(view);
+    }
+  },
+);
+
 const followClickedLink = EditorView.domEventHandlers({
   mousedown(event, view) {
     const link = (event.target as Element).closest("[data-href]");
@@ -104,6 +138,7 @@ export function markdownLive(): Extension {
     focusedField,
     layoutField,
     focusTracker,
+    vimTracker,
     followClickedLink,
     Prec.high(
       keymap.of([
