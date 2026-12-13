@@ -1,9 +1,10 @@
-import { markdown } from "@codemirror/lang-markdown";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { commonmarkLanguage, markdown } from "@codemirror/lang-markdown";
+import { HighlightStyle, Language, syntaxHighlighting } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { tags } from "@lezer/highlight";
-import { GFM } from "@lezer/markdown";
+import { GFM, MarkdownParser } from "@lezer/markdown";
 import { codeLanguage } from "../markdown/code-language";
+import { markdownSyntax } from "../markdown/lezer-syntax";
 import { editorExtensions, latexHighlight, type EditorHooks } from "./latex-extensions";
 import { toggleMarkdownBold, toggleMarkdownItalic } from "./text-style";
 
@@ -18,6 +19,16 @@ const markdownHighlight = HighlightStyle.define([
   { tag: [tags.processingInstruction, tags.contentSeparator], color: "var(--faint)" },
 ]);
 
+function markdownBase(): Language {
+  const { data, parser } = commonmarkLanguage;
+  if (!(parser instanceof MarkdownParser)) {
+    throw new TypeError("The markdown parser is not configurable");
+  }
+  return new Language(data, parser.configure([GFM, ...markdownSyntax]), [], "markdown");
+}
+
+const baseLanguage = markdownBase();
+
 export function createMarkdownState(
   text: string,
   hooks: EditorHooks,
@@ -26,7 +37,7 @@ export function createMarkdownState(
 ) {
   const profile = {
     language: [
-      markdown({ extensions: GFM, codeLanguages: codeLanguage, completeHTMLTags: false }),
+      markdown({ base: baseLanguage, codeLanguages: codeLanguage, completeHTMLTags: false }),
       syntaxHighlighting(markdownHighlight),
       syntaxHighlighting(latexHighlight),
     ],
