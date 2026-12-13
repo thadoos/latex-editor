@@ -1406,6 +1406,10 @@ input {
   margin: 8px 14px 0 0;
 }
 
+.markdown-toggle .segmented {
+  background: linear-gradient(var(--hover), var(--hover)), var(--canvas);
+}
+
 .editor-body--markdown .cm-content {
   padding-top: 44px;
 }
