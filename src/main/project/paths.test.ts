@@ -1,11 +1,11 @@
 import { mkdir, symlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeProject } from "../test-support";
 import { resolveProjectPath, resolveRealProjectPath, toProjectRelative } from "./paths";
 
 describe("resolveProjectPath", () => {
-  const root = join("/", "projects", "thesis");
+  const root = resolve("/", "projects", "thesis");
 
   it("resolves nested relative paths", () => {
     expect(resolveProjectPath(root, "chapters/intro.tex")).toBe(

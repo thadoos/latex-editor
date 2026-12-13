@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";
-import { delimiter } from "node:path";
+import { posix, win32 } from "node:path";
+import { killProcessTree } from "../kill-process-tree";
 
 export interface ProcessResult {
   readonly exitCode: number | null;
@@ -19,10 +20,27 @@ export interface RunOptions {
 
 const MAX_OUTPUT_CHARS = 200_000;
 
+export function withSearchPath(
+  env: NodeJS.ProcessEnv,
+  extraPath: string,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const windows = platform === "win32";
+  const isSearchPath = (name: string) =>
+    windows ? name.toUpperCase() === "PATH" : name === "PATH";
+  const entries = Object.entries(env);
+  const current = entries
+    .filter(([name, value]) => isSearchPath(name) && value !== undefined)
+    .at(-1)?.[1];
+  return {
+    ...Object.fromEntries(entries.filter(([name]) => !isSearchPath(name))),
+    PATH: [extraPath, current].filter(Boolean).join((windows ? win32 : posix).delimiter),
+  };
+}
+
 export function runProcess(options: RunOptions): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, ...options.env };
-    env.PATH = [options.extraPath, env.PATH].filter(Boolean).join(delimiter);
+    const env = withSearchPath({ ...process.env, ...options.env }, options.extraPath);
     let child: ChildProcessByStdio<null, Readable, Readable>;
     try {
       child = spawn(options.command, options.args, {
@@ -45,11 +63,7 @@ export function runProcess(options: RunOptions): Promise<ProcessResult> {
     child.stderr.on("data", append);
     const timer = setTimeout(() => {
       timedOut = true;
-      if (child.pid !== undefined && process.platform !== "win32") {
-        process.kill(-child.pid, "SIGKILL");
-      } else {
-        child.kill("SIGKILL");
-      }
+      killProcessTree(child, "SIGKILL");
     }, options.timeoutMs);
     child.on("error", (error) => {
       clearTimeout(timer);

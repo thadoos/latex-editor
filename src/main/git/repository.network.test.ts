@@ -2,7 +2,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { access, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { makeProject } from "../test-support";
+import { makeProject, toForwardSlashes } from "../test-support";
+import { cloneRepo, initRepo } from "./merge-fixtures";
 import { GitRepository } from "./repository";
 import { runGit, type RunGitOptions, type RunGitResult } from "./run-git";
 
@@ -38,7 +39,7 @@ async function makeBare(): Promise<string> {
 
 async function makeWork(files: Record<string, string> = { "a.tex": "one\n" }): Promise<string> {
   const work = await makeProject(files);
-  git(work, "init", "-q", "-b", "main");
+  initRepo(work, "-b", "main");
   configure(work);
   return work;
 }
@@ -55,7 +56,7 @@ async function makeConnected() {
   git(work, "remote", "add", "origin", bare);
   git(work, "push", "-q", "-u", "origin", "main");
   const other = await makeProject({});
-  git(other, "clone", "-q", bare, ".");
+  cloneRepo(other, bare);
   configure(other);
   return { bare, work, other };
 }
@@ -186,7 +187,7 @@ describe("GitRepository network operations", () => {
   it("ext:: transport is refused and no command runs", async () => {
     const markerDir = await makeProject({});
     const marker = join(markerDir, "pwned");
-    const payload = `ext::sh -c touch% ${marker}`;
+    const payload = `ext::sh -c touch% ${toForwardSlashes(marker)}`;
 
     const control = await makeWork();
     commitAll(control, "first");
@@ -211,7 +212,7 @@ describe("GitRepository network operations", () => {
       const { work } = await makeConnected();
       const markerDir = await makeProject({});
       const marker = join(markerDir, "pwned");
-      await configure(work, marker);
+      await configure(work, toForwardSlashes(marker));
       const repo = await GitRepository.open(work);
       const results = [await repo.fetch(), await repo.fetchUpstream(), await repo.push()];
       return { results, marker };
@@ -271,7 +272,7 @@ describe("GitRepository network operations", () => {
         const evil = join(await makeProject({}), "evil.cfg");
         await writeFile(evil, `[core]\n\tsshCommand = touch ${file}\n`);
         git(work, "remote", "set-url", "origin", "ssh://example.invalid/repo.git");
-        const gitdir = `${await realpath(work)}/.git`;
+        const gitdir = `${toForwardSlashes(await realpath(work))}/.git`;
         git(work, "config", "--local", `includeIf.gitdir:${gitdir}.path`, evil);
       });
       for (const result of results) {
@@ -406,7 +407,7 @@ describe("GitRepository network operations", () => {
       const marker = join(await makeProject({}), "pwned");
       await writeFile(
         join(work, ".git", "config"),
-        `garbage line\n[core]\n\tsshCommand = touch ${marker}\n`,
+        `garbage line\n[core]\n\tsshCommand = touch ${toForwardSlashes(marker)}\n`,
       );
       const repo = await GitRepository.open(work);
       const results = [await repo.fetch(), await repo.fetchUpstream(), await repo.push()];

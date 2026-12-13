@@ -34,12 +34,15 @@ describe("decodeText and encodeText", () => {
 });
 
 describe("writeFileAtomic", () => {
-  it("replaces content, keeps the file mode and leaves no temp file", async () => {
-    const root = await makeProject({ "main.tex": "old" });
-    const path = join(root, "main.tex");
-    await chmod(path, 0o640);
-    await writeFileAtomic(path, Buffer.from("new"));
-    expect(await readFile(path, "utf8")).toBe("new");
-    expect((await stat(path)).mode & 0o777).toBe(0o640);
-  });
+  it.skipIf(process.platform === "win32")(
+    "replaces content, keeps the file mode and leaves no temp file",
+    async () => {
+      const root = await makeProject({ "main.tex": "old" });
+      const path = join(root, "main.tex");
+      await chmod(path, 0o640);
+      await writeFileAtomic(path, Buffer.from("new"));
+      expect(await readFile(path, "utf8")).toBe("new");
+      expect((await stat(path)).mode & 0o777).toBe(0o640);
+    },
+  );
 });

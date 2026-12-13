@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeProject } from "../test-support";
+import { initRepo } from "./merge-fixtures";
 import { GitRepository } from "./repository";
 import type { GitState } from "../../shared/git";
 
@@ -19,7 +20,7 @@ function configure(cwd: string): void {
 
 async function makeRepo(files: Record<string, string | Uint8Array> = {}): Promise<string> {
   const root = await makeProject(files);
-  git(root, "init", "-q");
+  initRepo(root);
   configure(root);
   return root;
 }
@@ -143,7 +144,7 @@ describe("GitRepository", () => {
     const root = await makeProject({ "a.tex": "one\n" });
     const emptyHome = await mkdtemp(join(tmpdir(), "latex-editor-home-"));
     try {
-      git(root, "init", "-q");
+      initRepo(root);
       const repo = await GitRepository.open(root);
       await repo.stageAll();
       vi.stubEnv("HOME", emptyHome);
@@ -220,12 +221,15 @@ describe("GitRepository", () => {
     expect((await statusOf(repo)).staged).toEqual([]);
   });
 
-  it("paths with glob characters are treated literally", async () => {
-    const root = await makeRepo({ "a.tex": "x", "b.tex": "x", "*.tex": "x" });
-    const repo = await GitRepository.open(root);
-    await repo.stage(["*.tex"]);
-    expect((await statusOf(repo)).staged.map((c) => c.path)).toEqual(["*.tex"]);
-  });
+  it.skipIf(process.platform === "win32")(
+    "paths with glob characters are treated literally",
+    async () => {
+      const root = await makeRepo({ "a.tex": "x", "b.tex": "x", "*.tex": "x" });
+      const repo = await GitRepository.open(root);
+      await repo.stage(["*.tex"]);
+      expect((await statusOf(repo)).staged.map((c) => c.path)).toEqual(["*.tex"]);
+    },
+  );
 
   it("nested project: only changes under the project folder are listed with project-relative paths", async () => {
     const root = await makeRepo({ "paper/main.tex": "x", "other/b.tex": "y" });
@@ -386,7 +390,7 @@ describe("GitRepository", () => {
       const parent = await mkdtemp(join(tmpdir(), "confine-"));
       const root = join(parent, "project");
       await mkdir(root);
-      git(root, "init", "-q");
+      initRepo(root);
       configure(root);
       await writeFile(join(root, "a.tex"), "one\n");
       await writeFile(join(parent, "outside"), "secret\n");

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
+import { killProcessTree } from "../kill-process-tree";
 
 export interface RunGitOptions {
   readonly cwd: string;
@@ -43,22 +44,6 @@ function hasProcessGroups(platform: NodeJS.Platform): boolean {
   return platform !== "win32";
 }
 
-export function stopGit(
-  child: { readonly pid?: number | undefined; kill(signal: NodeJS.Signals): boolean },
-  signal: NodeJS.Signals,
-  platform: NodeJS.Platform = process.platform,
-): void {
-  if (child.pid === undefined || !hasProcessGroups(platform)) {
-    child.kill(signal);
-    return;
-  }
-  try {
-    process.kill(-child.pid, signal);
-  } catch {
-    return;
-  }
-}
-
 export function runGit(options: RunGitOptions): Promise<RunGitResult> {
   return new Promise((resolve, reject) => {
     const env: NodeJS.ProcessEnv = {
@@ -95,9 +80,9 @@ export function runGit(options: RunGitOptions): Promise<RunGitResult> {
     let killTimer: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
-      stopGit(child, "SIGTERM");
+      killProcessTree(child, "SIGTERM");
       killTimer = setTimeout(() => {
-        stopGit(child, "SIGKILL");
+        killProcessTree(child, "SIGKILL");
       }, KILL_GRACE_MS);
     }, timeoutFor(options));
     child.on("error", (error) => {

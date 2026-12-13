@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { git, makeMergeRepo } from "./merge-fixtures";
-import { runGit, stopGit, timeoutFor } from "./run-git";
+import { runGit, timeoutFor } from "./run-git";
 
 describe("git timeouts", () => {
   it("gives commands that change the project far longer than reads", () => {
@@ -33,21 +33,4 @@ describe("git timeouts", () => {
     },
     30_000,
   );
-});
-
-describe("stopping git", () => {
-  it("signals the child itself on Windows, which has no process groups", () => {
-    const kill = vi.fn(() => true);
-    stopGit({ pid: 4242, kill }, "SIGTERM", "win32");
-    expect(kill).toHaveBeenCalledWith("SIGTERM");
-  });
-
-  it("signals the whole group elsewhere", () => {
-    const kill = vi.fn(() => true);
-    const signal = vi.spyOn(process, "kill").mockImplementation(() => true);
-    stopGit({ pid: 4242, kill }, "SIGTERM", "darwin");
-    expect(signal).toHaveBeenCalledWith(-4242, "SIGTERM");
-    expect(kill).not.toHaveBeenCalled();
-    signal.mockRestore();
-  });
 });

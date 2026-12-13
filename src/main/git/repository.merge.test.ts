@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitActionResult, GitChange } from "../../shared/git";
 import { makeProject } from "../test-support";
-import { EVERY_KIND, git, makeMergeRepo, startMerge } from "./merge-fixtures";
+import { cloneRepo, EVERY_KIND, git, initRepo, makeMergeRepo, startMerge } from "./merge-fixtures";
 import { GitRepository } from "./repository";
 
 async function statusOf(root: string) {
@@ -303,16 +303,23 @@ describe("GitRepository merge guards", () => {
     await expectRefused(root, (repo) => repo.stageAll(), choose);
   });
 
-  it("commit refuses markers in a file named like an index stage", async () => {
-    const root = await makeMergeRepo(
-      { "2:x.tex": "base\n" },
-      { "2:x.tex": "ours\n" },
-      { "2:x.tex": "theirs\n" },
-    );
-    startMerge(root);
-    git(root, "add", "--", "2:x.tex");
-    await expectRefused(root, (repo) => repo.finishMerge(), "2:x.tex still has conflict markers.");
-  });
+  it.skipIf(process.platform === "win32")(
+    "commit refuses markers in a file named like an index stage",
+    async () => {
+      const root = await makeMergeRepo(
+        { "2:x.tex": "base\n" },
+        { "2:x.tex": "ours\n" },
+        { "2:x.tex": "theirs\n" },
+      );
+      startMerge(root);
+      git(root, "add", "--", "2:x.tex");
+      await expectRefused(
+        root,
+        (repo) => repo.finishMerge(),
+        "2:x.tex still has conflict markers.",
+      );
+    },
+  );
 
   it("previously resolved files are only scanned at stage while merging", async () => {
     const root = await mergeOneConflict();
@@ -704,13 +711,13 @@ async function makeClones() {
   const bare = await makeProject({});
   git(bare, "init", "--bare", "-q", "-b", "main");
   const work = await makeProject({});
-  git(work, "init", "-q", "-b", "main");
+  initRepo(work, "-b", "main");
   configureClone(work);
   await commitIn(work, { "a.tex": "base\n", "b.tex": "base\n" });
   git(work, "remote", "add", "origin", bare);
   git(work, "push", "-q", "-u", "origin", "main");
   const other = await makeProject({});
-  git(other, "clone", "-q", bare, ".");
+  cloneRepo(other, bare);
   configureClone(other);
   const push = async (files: Record<string, string>) => {
     await commitIn(other, files);

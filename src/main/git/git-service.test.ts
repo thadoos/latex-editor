@@ -1,11 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { makeProject } from "../test-support";
 import { watchGitMetadata } from "./git-watcher";
 import { GitService } from "./git-service";
-import { git, makeMergeRepo, startMerge } from "./merge-fixtures";
+import { git, initRepo, makeMergeRepo, startMerge } from "./merge-fixtures";
 import { GitRepository } from "./repository";
 
 function sleep(ms: number): Promise<void> {
@@ -23,7 +22,7 @@ async function drainEvents(onChange: Mock): Promise<void> {
 
 async function makeService(notify: () => void, debounceMs = 20) {
   const root = await makeProject({ "a.tex": "one\n" });
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  initRepo(root);
   const service = new GitService(await GitRepository.open(root), notify, debounceMs);
   return { root, service };
 }
@@ -107,7 +106,7 @@ describe("GitService", () => {
 describe("watchGitMetadata", () => {
   it("fires when .git/index changes and not for objects or lock files", async () => {
     const root = await makeProject({ "a.tex": "one\n" });
-    execFileSync("git", ["init", "-q"], { cwd: root });
+    initRepo(root);
     const onChange = vi.fn();
     const watcher = watchGitMetadata([join(root, ".git")], onChange, 30);
     await drainEvents(onChange);
@@ -124,7 +123,7 @@ describe("watchGitMetadata", () => {
 
   it("treats MERGE_HEAD on its own as a change", async () => {
     const root = await makeProject({ "a.tex": "one\n" });
-    execFileSync("git", ["init", "-q"], { cwd: root });
+    initRepo(root);
     const onChange = vi.fn();
     const watcher = watchGitMetadata([join(root, ".git")], onChange, 30);
     await drainEvents(onChange);

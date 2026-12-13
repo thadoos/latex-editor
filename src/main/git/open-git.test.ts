@@ -1,10 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { access, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILD_DIR_NAME } from "../project/ignore";
 import { makeProject } from "../test-support";
-import { git, makeMergeRepo } from "./merge-fixtures";
+import { git, initRepo, makeMergeRepo } from "./merge-fixtures";
 import { openGit } from "./open-git";
 import { GitRepository } from "./repository";
 
@@ -16,7 +15,7 @@ afterEach(() => {
 
 async function makeRepo(): Promise<string> {
   const root = await makeProject({ "a.tex": "one\n" });
-  git(root, "init", "-q");
+  initRepo(root);
   return root;
 }
 
@@ -46,7 +45,7 @@ function status(cwd: string): string {
 describe("openGit", () => {
   it("stays usable when the metadata folders cannot be read", async () => {
     const root = await makeProject({ "a.tex": "one\n" });
-    execFileSync("git", ["init", "-q"], { cwd: root });
+    initRepo(root);
     vi.spyOn(GitRepository.prototype, "metadataDirs").mockRejectedValue(new Error("boom"));
     const git = await openGit(root, vi.fn());
     expect((await git.service.state()).kind).toBe("repo");

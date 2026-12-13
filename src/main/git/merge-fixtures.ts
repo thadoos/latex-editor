@@ -9,6 +9,15 @@ export function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
 }
 
+export function initRepo(root: string, ...args: string[]): void {
+  git(root, "init", "-q", ...args);
+  git(root, "config", "core.autocrlf", "false");
+}
+
+export function cloneRepo(root: string, source: string, ...args: string[]): void {
+  git(root, "clone", "-q", "-c", "core.autocrlf=false", ...args, source, ".");
+}
+
 async function commitFiles(root: string, files: Files, message: string): Promise<void> {
   for (const [path, content] of Object.entries(files)) {
     const target = join(root, path);
@@ -30,7 +39,7 @@ export async function makeMergeRepo(
   folder?: string,
 ): Promise<string> {
   const root = await makeProject({});
-  git(root, "init", "-q", "-b", "main");
+  initRepo(root, "-b", "main");
   git(root, "config", "user.name", "Test User");
   git(root, "config", "user.email", "test@example.com");
   git(root, "config", "commit.gpgsign", "false");

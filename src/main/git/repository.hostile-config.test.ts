@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import { chmod, rm, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { makeProject } from "../test-support";
-import { git, makeMergeRepo } from "./merge-fixtures";
+import { makeProject, toForwardSlashes } from "../test-support";
+import { cloneRepo, git, makeMergeRepo } from "./merge-fixtures";
 import { GitRepository } from "./repository";
 
 const UNSTAGED_DIFF = {
@@ -69,7 +69,9 @@ function plainGitReadsBlob(work: string): void {
 
 describe("hostile repository config", () => {
   it("cannot run an ext:: command however the protocols are allowed", async () => {
-    const { work, marker } = await makeHostilePartialClone((file) => `ext::sh -c touch% ${file}`);
+    const { work, marker } = await makeHostilePartialClone(
+      (file) => `ext::sh -c touch% ${toForwardSlashes(file)}`,
+    );
     git(work, "config", "protocol.allow", "always");
     git(work, "config", "protocol.ext.allow", "always");
 
@@ -83,7 +85,7 @@ describe("hostile repository config", () => {
 
   it("cannot run a custom command through a lazy fetch", async () => {
     const { work, marker } = await makeHostilePartialClone(() => "ssh://example.invalid/repo.git");
-    git(work, "config", "core.sshCommand", `touch ${marker};`);
+    git(work, "config", "core.sshCommand", `touch ${toForwardSlashes(marker)};`);
 
     plainGitReadsBlob(work);
     expect(existsSync(marker)).toBe(true);
@@ -124,7 +126,7 @@ describe("hostile repository config", () => {
     git(bare, "clone", "-q", "--bare", source, ".");
     git(bare, "config", "uploadpack.allowFilter", "true");
     const work = await makeProject({});
-    git(work, "clone", "-q", "--filter=blob:none", `file://${bare}`, ".");
+    cloneRepo(work, `file://${toForwardSlashes(bare)}`, "--filter=blob:none");
     git(work, "config", "user.name", "Test User");
     git(work, "config", "user.email", "test@example.com");
     await writeFile(join(source, "new.tex"), "from the remote\n");

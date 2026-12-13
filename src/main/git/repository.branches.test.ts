@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeProject } from "../test-support";
+import { cloneRepo, initRepo } from "./merge-fixtures";
 import { GitRepository } from "./repository";
 
 function git(cwd: string, ...args: string[]): string {
@@ -22,7 +23,7 @@ function commitAll(cwd: string, message: string): void {
 
 async function makeRepo(files: Record<string, string | Uint8Array> = {}): Promise<string> {
   const root = await makeProject(files);
-  git(root, "init", "-q", "-b", "main");
+  initRepo(root, "-b", "main");
   configure(root);
   return root;
 }
@@ -46,7 +47,7 @@ async function makeConnected() {
   git(work, "remote", "add", "origin", bare);
   git(work, "push", "-q", "-u", "origin", "main");
   const other = await makeProject({});
-  git(other, "clone", "-q", bare, ".");
+  cloneRepo(other, bare);
   configure(other);
   return { bare, work, other };
 }

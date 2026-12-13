@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppSettingsStore, sanitiseSettingsPatch } from "../settings/app-settings";
 import { makeProject } from "../test-support";
 import { canTrustNewProject, hasGitData } from "./folder-trust";
-import { git } from "./merge-fixtures";
+import { git, initRepo } from "./merge-fixtures";
 import { openGit } from "./open-git";
 import { ProjectGit, UNTRUSTED_MESSAGE } from "./project-git";
 
@@ -37,7 +37,7 @@ async function openProject(
 
 async function makeRepo(files: Record<string, string> = { "a.tex": "one\n" }): Promise<string> {
   const root = await makeProject(files);
-  git(root, "init", "-q", "-b", "main");
+  initRepo(root, "-b", "main");
   git(root, "config", "user.name", "Test User");
   git(root, "config", "user.email", "test@example.com");
   git(root, "config", "commit.gpgsign", "false");
@@ -213,7 +213,7 @@ describe("the list of trusted folders", () => {
     const root = await makeProject({});
     const store = await makeStore();
     await store.trustFolder(root);
-    execFileSync("rm", ["-rf", root]);
+    await rm(root, { recursive: true, force: true });
     expect(await store.isTrustedFolder(root)).toBe(false);
   });
 });

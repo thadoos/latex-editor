@@ -1,8 +1,8 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { APP_ORIGIN, resolveAppPath } from "./app-path";
 
-const root = join("/", "app", "renderer");
+const root = resolve("/", "app", "renderer");
 
 describe("resolveAppPath", () => {
   it("serves index.html for the origin root", () => {
