@@ -39,7 +39,7 @@ describe("markdown editor setup", () => {
   });
 
   it("parses markdown, not stex", () => {
-    const state = createMarkdownState("# Title\n\n50% done", hooks, false, false, false);
+    const state = createMarkdownState("# Title\n\n50% done", hooks, false, false);
 
     expect(syntaxTree(state).topNode.firstChild?.name).toBe("ATXHeading1");
   });

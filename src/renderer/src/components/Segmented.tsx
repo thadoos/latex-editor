@@ -1,7 +1,13 @@
+import type { ReactNode } from "react";
+
 interface SegmentedProps<T extends string> {
   readonly label: string;
   readonly value: T;
-  readonly options: readonly { readonly value: T; readonly label: string }[];
+  readonly options: readonly {
+    readonly value: T;
+    readonly label: string;
+    readonly icon?: ReactNode;
+  }[];
   readonly onChange: (value: T) => void;
 }
 
@@ -19,12 +25,14 @@ export function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={option.value === value}
+          aria-label={option.icon === undefined ? undefined : option.label}
+          title={option.icon === undefined ? undefined : option.label}
           className={`segmented__option ${option.value === value ? "segmented__option--active" : ""}`}
           onClick={() => {
             onChange(option.value);
           }}
         >
-          {option.label}
+          {option.icon ?? option.label}
         </button>
       ))}
     </div>

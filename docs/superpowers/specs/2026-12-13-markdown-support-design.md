@@ -8,7 +8,7 @@ Items marked **(call)** were filled in by Claude and not discussed. Check those.
 
 ## Goals
 
-- Three modes for a `.md` file: **Source**, **Live** and **Reading**.
+- Two views for a `.md` file: **Edit** (live preview) and **Reading**.
 - Markdown editing that behaves like Markdown, not LaTeX.
 - Math (`$...$`, `$$...$$`) **(call)**.
 
@@ -58,11 +58,11 @@ The extensions are picked by file type when the state is created. For `.md`:
 
 ### Modes and controls
 
-- A `Segmented` Source / Live / Reading toggle sits in a header above the file, only for `.md` tabs.
-- One remembered value per project, applying to all `.md` files; default Live **(call)**. Its name must not collide with the existing layout `ViewMode`.
-- Cmd+E switches between Reading and the last editing mode, also in the menu and command palette **(call)**. Confirm the shortcut is free.
-- Cmd+F, or jumping to a line from search, while in Reading switches to the last editing mode **(call)**.
-- Switching modes keeps the same place in the document **(call)**.
+- An icon-only `Segmented` Edit (pencil) / Reading (book) toggle floats at the top right of the page, only for `.md` tabs, with room left above the text. There is no header bar.
+- One remembered value per project, applying to all `.md` files; default Edit **(call)**. Its name must not collide with the existing layout `ViewMode`.
+- Cmd+E switches between Edit and Reading, also in the menu and command palette **(call)**. Confirm the shortcut is free.
+- Cmd+F, or jumping to a line from search, while in Reading switches to Edit **(call)**.
+- Switching views keeps the same place in the document **(call)**.
 - The PDF pane is unchanged.
 
 ### Reading view

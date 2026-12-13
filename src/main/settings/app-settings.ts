@@ -29,8 +29,7 @@ const INTERFACE_STYLES = new Set(["cards", "flat"]);
 const APP_ICONS = new Set(["xl", "braces"]);
 const CHANNELS = new Set(["stable", "beta"]);
 const VIEW_MODES = new Set(["source", "split", "preview"]);
-const MARKDOWN_MODES = new Set(["source", "live", "reading"]);
-const MARKDOWN_EDIT_MODES = new Set(["source", "live"]);
+const MARKDOWN_MODES = new Set(["live", "reading"]);
 const MAX_RECENT = 10;
 
 function pick<T extends string>(value: unknown, allowed: ReadonlySet<string>, fallback: T): T {
@@ -51,7 +50,6 @@ function parseLayout(value: unknown): ProjectLayout | null {
     editorFraction: Math.min(Math.max(number("editorFraction", 0.5), 0.15), 0.85),
     viewMode: pick(record.viewMode, VIEW_MODES, "split"),
     markdownMode: pick(record.markdownMode, MARKDOWN_MODES, "live"),
-    markdownEditMode: pick(record.markdownEditMode, MARKDOWN_EDIT_MODES, "live"),
     openPaths: Array.isArray(record.openPaths)
       ? record.openPaths.filter((path): path is string => typeof path === "string").slice(0, 30)
       : [],

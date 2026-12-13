@@ -10,7 +10,7 @@ import { openEditorFind, stepEditorFind } from "../find/editor-find";
 import { paneRegistry } from "../panes/pane-registry";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { EditorFindBar } from "./find/EditorFindBar";
-import { MarkdownBar } from "./MarkdownBar";
+import { MarkdownModeToggle } from "./MarkdownModeToggle";
 import { MarkdownReadingView } from "./MarkdownReadingView";
 import { ConflictBar } from "./git/ConflictBar";
 import { DiffView } from "./git/DiffView";
@@ -183,8 +183,13 @@ export function EditorPane() {
       </div>
       <div className="editor-stack">
         <ConflictBar />
-        {activePath !== null && isMarkdown(activePath) && <MarkdownBar path={activePath} />}
-        <div className="editor-body">
+        <div
+          className={
+            activePath !== null && isMarkdown(activePath)
+              ? "editor-body editor-body--markdown"
+              : "editor-body"
+          }
+        >
           <div
             className="editor-host"
             ref={hostRef}
@@ -198,6 +203,7 @@ export function EditorPane() {
           {openPaths.filter(isDiffKey).map((path) => (
             <DiffView key={path} targetKey={path} hidden={path !== activePath} />
           ))}
+          {activePath !== null && isMarkdown(activePath) && <MarkdownModeToggle />}
         </div>
       </div>
       {activePath === null && <div className="pane-empty">Select a file to edit.</div>}

@@ -20,7 +20,7 @@ const context = {
 };
 
 function stateAt(doc: string, cursor: number, head = cursor): EditorState {
-  const state = createMarkdownState(doc, context, false, false, true).update({
+  const state = createMarkdownState(doc, context, false, false).update({
     selection: EditorSelection.range(cursor, head),
   }).state;
   ensureSyntaxTree(state, state.doc.length, 1000);

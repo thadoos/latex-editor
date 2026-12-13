@@ -43,6 +43,7 @@ import {
   type GitState,
 } from "../../../shared/git";
 import { DebouncedSaver } from "../editor/autosave";
+import { blockAnchors, lineForOffset, offsetForLine } from "../markdown/scroll";
 import { ImageStore } from "../markdown/image-store";
 import { headingLine, resolveLink } from "../markdown/links";
 import { diagnosticsFor } from "../editor/diagnostics";
@@ -61,7 +62,6 @@ import {
   type EditorHooks,
 } from "../editor/latex-extensions";
 import { createMarkdownState } from "../editor/markdown-extensions";
-import { markdownLive, markdownModeCompartment } from "../editor/markdown-live";
 import { defineVimCommands, vimCompartment, vimCursorSelection, vimExtension } from "../editor/vim";
 import {
   closeTab,
@@ -127,7 +127,6 @@ export const DEFAULT_LAYOUT: ProjectLayout = {
   editorFraction: 0.5,
   viewMode: "split",
   markdownMode: "live",
-  markdownEditMode: "live",
   openPaths: [],
   activePath: null,
 };
@@ -188,6 +187,22 @@ const INITIAL_COMPILE_STATE: CompileState = {
   problems: [],
 };
 
+const SCROLL_PASSES = 3;
+
+function scrollToLine(view: EditorView, position: number, line: number, passes: number): void {
+  view.requestMeasure({
+    read: () => view.lineBlockAt(position),
+    write: (block) => {
+      const top = offsetForLine(blockAnchors(view.state.doc, block), line);
+      const moved = Math.abs(view.scrollDOM.scrollTop - top) >= 1;
+      view.scrollDOM.scrollTop = top;
+      if (moved && passes > 1) {
+        scrollToLine(view, position, line, passes - 1);
+      }
+    },
+  });
+}
+
 export class Workspace {
   #snapshot: WorkspaceSnapshot = {
     project: null,
@@ -225,7 +240,11 @@ export class Workspace {
   readonly #readingScrollListeners = new Set<(path: string) => void>();
   readonly #readingLines = new Map<string, number>();
   readonly #images = new ImageStore((path) => this.api.readImageFile(path));
-  #pendingScroll: { readonly position: number; readonly y: "start" | "center" } | null = null;
+  #pendingScroll: {
+    readonly position: number;
+    readonly y: "start" | "center";
+    readonly line?: number;
+  } | null = null;
   readonly #states = new Map<string, EditorState>();
   readonly #savedText = new Map<string, string>();
   readonly #saver: DebouncedSaver;
@@ -368,7 +387,12 @@ export class Workspace {
     }
     this.#pendingScroll = null;
     const position = Math.min(pending.position, view.state.doc.length);
-    view.dispatch({ effects: EditorView.scrollIntoView(position, { y: pending.y }) });
+    const { line } = pending;
+    if (line === undefined) {
+      view.dispatch({ effects: EditorView.scrollIntoView(position, { y: pending.y }) });
+    } else {
+      scrollToLine(view, position, line, SCROLL_PASSES);
+    }
     view.focus();
   }
 
@@ -420,12 +444,15 @@ export class Workspace {
     }
     const { doc } = view.state;
     if (mode === "reading") {
-      const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
-      this.setReadingLine(path, doc.lineAt(top).number);
+      const { scrollTop } = view.scrollDOM;
+      const block = view.lineBlockAtHeight(scrollTop);
+      this.setReadingLine(path, lineForOffset(blockAnchors(doc, block), scrollTop));
     } else {
+      const line = this.readingLine(path);
       this.#pendingScroll = {
-        position: lineStart(doc, this.readingLine(path)).from,
+        position: lineStart(doc, Math.floor(line)).from,
         y: "start",
+        line,
       };
     }
   }
@@ -538,20 +565,16 @@ export class Workspace {
 
   setMarkdownMode(mode: MarkdownMode): void {
     this.#rememberPosition(mode);
-    this.setLayout(
-      mode === "reading" ? { markdownMode: mode } : { markdownMode: mode, markdownEditMode: mode },
-    );
+    this.setLayout({ markdownMode: mode });
   }
 
   toggleMarkdownReading(): void {
-    const { markdownMode, markdownEditMode } = this.#snapshot.layout;
-    this.setMarkdownMode(markdownMode === "reading" ? markdownEditMode : "reading");
+    this.setMarkdownMode(this.#snapshot.layout.markdownMode === "reading" ? "live" : "reading");
   }
 
   leaveReading(): void {
-    const { markdownMode, markdownEditMode } = this.#snapshot.layout;
-    if (markdownMode === "reading") {
-      this.setMarkdownMode(markdownEditMode);
+    if (this.#snapshot.layout.markdownMode === "reading") {
+      this.setMarkdownMode("live");
     }
   }
 
@@ -1217,24 +1240,7 @@ export class Workspace {
       },
       imageUrl: (image: string) => this.imageUrl(image),
     };
-    return createMarkdownState(
-      text,
-      live,
-      this.#vimMode(),
-      this.#isLocked(),
-      this.#isLiveEditing(),
-    );
-  }
-
-  #isLiveEditing(): boolean {
-    return this.#snapshot.layout.markdownEditMode === "live";
-  }
-
-  #applyMarkdownMode(): void {
-    const effects = markdownModeCompartment.reconfigure(
-      this.#isLiveEditing() ? markdownLive() : [],
-    );
-    this.#dispatchToStates((path) => (isMarkdown(path) ? { effects } : {}));
+    return createMarkdownState(text, live, this.#vimMode(), this.#isLocked());
   }
 
   #vimMode(): boolean {
@@ -1568,13 +1574,9 @@ export class Workspace {
       (patch.openPaths !== undefined && patch.openPaths !== this.#snapshot.openPaths) ||
       (patch.activePath !== undefined && patch.activePath !== this.#snapshot.activePath);
     const wasVimMode = this.#vimMode();
-    const wasLiveEditing = this.#isLiveEditing();
     this.#snapshot = { ...this.#snapshot, ...patch };
     if (wasVimMode !== this.#vimMode()) {
       this.#applyVimMode();
-    }
-    if (wasLiveEditing !== this.#isLiveEditing()) {
-      this.#applyMarkdownMode();
     }
     if (tabsChanged) {
       const { openPaths, activePath } = this.#snapshot;

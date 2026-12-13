@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import { openEditorFind, stepEditorFind } from "../find/editor-find";
 import { hydrateImages } from "../markdown/hydrate-images";
 import { renderMarkdown } from "../markdown/render";
@@ -6,12 +14,15 @@ import { lineForOffset, offsetForLine, type LineBlock } from "../markdown/scroll
 import { paneRegistry } from "../panes/pane-registry";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 
-function lineBlocks(scroller: HTMLElement): LineBlock[] {
-  const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
-  return Array.from(scroller.querySelectorAll<HTMLElement>("[data-line]"), (element) => ({
+function lineBlocks(scroller: HTMLElement, text: string): LineBlock[] {
+  const padding = Number.parseFloat(getComputedStyle(scroller).paddingTop);
+  const origin = scroller.getBoundingClientRect().top - scroller.scrollTop + padding;
+  const blocks = Array.from(scroller.querySelectorAll<HTMLElement>("[data-line]"), (element) => ({
     line: Number(element.dataset.line),
     top: element.getBoundingClientRect().top - origin,
   }));
+  const bottom = scroller.querySelector(".md-body")?.getBoundingClientRect().bottom ?? origin;
+  return [...blocks, { line: text.split("\n").length + 1, top: bottom - origin }];
 }
 
 export function MarkdownReadingView({ path }: { readonly path: string }) {
@@ -20,6 +31,7 @@ export function MarkdownReadingView({ path }: { readonly path: string }) {
   const fontSize = settings?.editorFontSize;
   const scrollerRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const restoredTopRef = useRef<number | null>(null);
   const [text, setText] = useState(() => workspace.documentText(path) ?? "");
   const html = useMemo(() => ({ __html: renderMarkdown(text) }), [text]);
 
@@ -40,24 +52,30 @@ export function MarkdownReadingView({ path }: { readonly path: string }) {
     }
   }, [html, path, workspace]);
 
+  const restoreScroll = useCallback(() => {
+    const scroller = scrollerRef.current;
+    if (scroller !== null) {
+      const blocks = lineBlocks(scroller, workspace.documentText(path) ?? "");
+      scroller.scrollTop = offsetForLine(blocks, workspace.readingLine(path));
+      restoredTopRef.current = scroller.scrollTop;
+    }
+  }, [path, workspace]);
+
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     if (scroller === null) {
       return;
     }
-    const scroll = () => {
-      scroller.scrollTop = offsetForLine(lineBlocks(scroller), workspace.readingLine(path));
-    };
-    scroll();
+    restoreScroll();
     if (document.activeElement === document.body) {
       scroller.focus({ preventScroll: true });
     }
     return workspace.onReadingScroll((changed) => {
       if (changed === path) {
-        scroll();
+        restoreScroll();
       }
     });
-  }, [path, workspace]);
+  }, [path, workspace, restoreScroll]);
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -115,11 +133,22 @@ export function MarkdownReadingView({ path }: { readonly path: string }) {
       style={fontSize === undefined ? undefined : { fontSize }}
       onScroll={(event) => {
         const scroller = event.currentTarget;
-        workspace.setReadingLine(path, lineForOffset(lineBlocks(scroller), scroller.scrollTop));
+        const restored = restoredTopRef.current;
+        if (restored !== null && Math.abs(scroller.scrollTop - restored) < 1) {
+          return;
+        }
+        restoredTopRef.current = null;
+        const blocks = lineBlocks(scroller, workspace.documentText(path) ?? "");
+        workspace.setReadingLine(path, lineForOffset(blocks, scroller.scrollTop));
       }}
     >
       <div
         className="md-body"
+        onLoadCapture={() => {
+          if (restoredTopRef.current !== null) {
+            restoreScroll();
+          }
+        }}
         ref={bodyRef}
         onClick={followLink}
         onAuxClick={followLink}

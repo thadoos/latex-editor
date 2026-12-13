@@ -64,7 +64,11 @@ function fakeView() {
       return undefined;
     },
     scrollDOM: { scrollTop: 0 },
-    lineBlockAtHeight: () => ({ from: 0 }),
+    lineBlockAtHeight: () => ({ from: 0, to: 0, top: 0, height: 14 }),
+    lineBlockAt: () => ({ from: 0, to: 0, top: 0, height: 14 }),
+    requestMeasure<T>(request: { read: (v: unknown) => T; write: (m: T, v: unknown) => void }) {
+      request.write(request.read(view), view);
+    },
   };
   return view;
 }
@@ -1493,14 +1497,31 @@ describe("Workspace markdown modes", () => {
     return editor;
   }
 
-  it("toggles reading and returns to the last editing mode", async () => {
+  it("toggles between live and reading", async () => {
     const { workspace } = await openNotes();
-    workspace.setMarkdownMode("source");
+    expect(mode(workspace)).toBe("live");
 
     workspace.toggleMarkdownReading();
     expect(mode(workspace)).toBe("reading");
     workspace.toggleMarkdownReading();
-    expect(mode(workspace)).toBe("source");
+    expect(mode(workspace)).toBe("live");
+  });
+
+  it("keeps the spot inside a line when switching views", async () => {
+    const editor = await openNotes();
+    editor.view.dispatch({ changes: { from: 0, insert: "a\nb\nc\nd" } });
+    const block = { from: 2, to: 3, top: 20, height: 40 };
+    editor.view.lineBlockAtHeight = () => block;
+    editor.view.lineBlockAt = () => block;
+    editor.view.scrollDOM.scrollTop = 30;
+
+    editor.workspace.setMarkdownMode("reading");
+    expect(editor.workspace.readingLine(NOTES)).toBe(2.25);
+    editor.view.scrollDOM.scrollTop = 0;
+    editor.workspace.setMarkdownMode("live");
+    editor.workspace.restoreEditorPosition();
+
+    expect(editor.view.scrollDOM.scrollTop).toBe(30);
   });
 
   it("leaves reading to show a line or a search match", async () => {

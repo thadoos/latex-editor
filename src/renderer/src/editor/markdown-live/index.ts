@@ -1,13 +1,6 @@
 import { syntaxTree } from "@codemirror/language";
 import { searchPanelOpen } from "@codemirror/search";
-import {
-  Compartment,
-  Prec,
-  StateEffect,
-  StateField,
-  type EditorState,
-  type Extension,
-} from "@codemirror/state";
+import { Prec, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { getCM } from "@replit/codemirror-vim";
 import { liveContext } from "./context";
@@ -16,8 +9,7 @@ import { liveTheme } from "./theme";
 import { lineBeforeSkip } from "./vim-lines";
 
 export { toggleTask } from "./toggle-task";
-
-export const markdownModeCompartment = new Compartment();
+import { remeasureExtension } from "./remeasure";
 
 const setFocused = StateEffect.define<boolean>();
 
@@ -135,6 +127,7 @@ const followClickedLink = EditorView.domEventHandlers({
 
 export function markdownLive(): Extension {
   return [
+    remeasureExtension(),
     focusedField,
     layoutField,
     focusTracker,

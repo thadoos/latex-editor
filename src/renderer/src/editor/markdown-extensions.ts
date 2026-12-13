@@ -6,7 +6,7 @@ import { GFM, MarkdownParser } from "@lezer/markdown";
 import { codeLanguage } from "../markdown/code-language";
 import { markdownSyntax } from "../markdown/lezer-syntax";
 import { editorExtensions, latexHighlight, type EditorHooks } from "./latex-extensions";
-import { markdownLive, markdownModeCompartment } from "./markdown-live";
+import { markdownLive } from "./markdown-live";
 import { liveContext, type LiveContext } from "./markdown-live/context";
 import { toggleMarkdownBold, toggleMarkdownItalic } from "./text-style";
 
@@ -38,7 +38,6 @@ export function createMarkdownState(
   hooks: LiveHooks,
   vimMode: boolean,
   locked: boolean,
-  live: boolean,
 ) {
   const profile = {
     language: [
@@ -46,7 +45,7 @@ export function createMarkdownState(
       syntaxHighlighting(markdownHighlight),
       syntaxHighlighting(latexHighlight),
     ],
-    extras: [liveContext.of(hooks), markdownModeCompartment.of(live ? markdownLive() : [])],
+    extras: [liveContext.of(hooks), markdownLive()],
     bold: toggleMarkdownBold,
     italic: toggleMarkdownItalic,
   };

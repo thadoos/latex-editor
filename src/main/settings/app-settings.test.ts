@@ -69,7 +69,6 @@ describe("parseAppSettings", () => {
             editorFraction: 0.3,
             viewMode: "preview",
             markdownMode: "live" as const,
-            markdownEditMode: "live" as const,
             openPaths: ["main.tex", 1],
           },
           "/b": "broken",
@@ -97,7 +96,6 @@ describe("parseAppSettings", () => {
           editorFraction: 0.3,
           viewMode: "preview",
           markdownMode: "live" as const,
-          markdownEditMode: "live" as const,
           openPaths: ["main.tex"],
           activePath: null,
         },
@@ -165,7 +163,6 @@ describe("AppSettingsStore", () => {
       editorFraction: 0.5,
       viewMode: "split" as const,
       markdownMode: "live" as const,
-      markdownEditMode: "live" as const,
       openPaths: ["main.tex"],
       activePath: "main.tex",
     };
@@ -188,7 +185,6 @@ describe("AppSettingsStore", () => {
       editorFraction: 0.5,
       viewMode: "split" as const,
       markdownMode: "live" as const,
-      markdownEditMode: "live" as const,
       openPaths: [],
       activePath: null,
     };
@@ -208,7 +204,6 @@ describe("AppSettingsStore", () => {
       editorFraction: 0.5,
       viewMode: "split" as const,
       markdownMode: "live" as const,
-      markdownEditMode: "live" as const,
       openPaths: [],
       activePath: null,
     };
@@ -225,17 +220,12 @@ describe("markdown mode in a project layout", () => {
     parseAppSettings(JSON.stringify({ projectLayouts: { "/a": layout } })).projectLayouts["/a"];
 
   it("defaults to live when missing or unknown", () => {
-    expect(parse({})).toMatchObject({ markdownMode: "live", markdownEditMode: "live" });
-    expect(parse({ markdownMode: "x", markdownEditMode: "reading" })).toMatchObject({
-      markdownMode: "live",
-      markdownEditMode: "live",
-    });
+    expect(parse({})).toMatchObject({ markdownMode: "live" });
+    expect(parse({ markdownMode: "x" })).toMatchObject({ markdownMode: "live" });
+    expect(parse({ markdownMode: "source" })).toMatchObject({ markdownMode: "live" });
   });
 
   it("keeps stored modes", () => {
-    expect(parse({ markdownMode: "reading", markdownEditMode: "source" })).toMatchObject({
-      markdownMode: "reading",
-      markdownEditMode: "source",
-    });
+    expect(parse({ markdownMode: "reading" })).toMatchObject({ markdownMode: "reading" });
   });
 });

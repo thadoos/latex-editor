@@ -1389,32 +1389,43 @@ input {
   min-height: 0;
 }
 
-.markdown-bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  height: 34px;
-  padding: 0 10px 0 14px;
-  border-bottom: 1px solid var(--hairline);
+.editor-body--markdown::before {
+  content: "";
+  grid-area: 1 / 1;
+  z-index: 250;
+  align-self: start;
+  height: 56px;
+  background: linear-gradient(to bottom, var(--canvas) 35%, transparent);
+  pointer-events: none;
 }
 
-.markdown-bar__name {
-  flex: 1;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.markdown-toggle {
+  z-index: 260;
+  align-self: start;
+  justify-self: end;
+  margin: 8px 14px 0 0;
 }
 
-.app[data-interface="flat"] .markdown-bar {
-  border-bottom: none;
+.editor-body--markdown .cm-content {
+  padding-top: 44px;
+}
+
+.editor-body--markdown .editor-host .cm-panels.cm-panels-top:has(.find-panel) {
+  top: 44px !important;
+}
+
+.editor-body--markdown .editor-host .cm-editor:has(.find-panel) .cm-content {
+  padding-top: 84px;
+}
+
+.editor-body--markdown .editor-host .cm-editor:has(.find-bar__row + .find-bar__row) .cm-content {
+  padding-top: 116px;
 }
 
 .markdown-reading {
   min-height: 0;
   overflow: auto;
-  padding: 24px 32px 64px;
+  padding: 52px 32px 64px;
   outline: none;
 }
 
