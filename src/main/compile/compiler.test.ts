@@ -1,4 +1,4 @@
-import { access, lstat, readdir, symlink } from "node:fs/promises";
+import { access, lstat, readdir, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -175,6 +175,51 @@ describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
     expect(progress).toContain("Installing zzzpkg");
     expect(outcome.message).toMatch(/could not be installed/);
   }, 60_000);
+
+  it("installs every missing package on the managed TeX in one compile", async () => {
+    const installed: string[] = [];
+    let root = "";
+    const project = await compilerFor(
+      {
+        "main.tex":
+          "\\documentclass{article}\n\\usepackage{zzzfirst}\n\\usepackage{zzzsecond}\n\\begin{document}x\\end{document}\n",
+      },
+      {
+        tex: () => Promise.resolve(tex === null ? null : { ...tex, managed: true }),
+        packages: {
+          find: (_tex, file) => Promise.resolve(file.replace(".sty", "")),
+          install: async (_tex, name) => {
+            installed.push(name);
+            await writeFile(join(root, `${name}.sty`), `\\ProvidesPackage{${name}}\n`);
+            return true;
+          },
+        },
+      },
+    );
+    root = project.root;
+    const outcome = await project.compiler.compile();
+    expect(installed).toEqual(["zzzfirst", "zzzsecond"]);
+    expect(outcome.status).toBe("success");
+  }, 90_000);
+
+  it("stops when a file is still missing after its package was installed", async () => {
+    const installed: string[] = [];
+    const { compiler } = await compilerFor(missingPackageDocument, {
+      tex: () => Promise.resolve(tex === null ? null : { ...tex, managed: true }),
+      packages: {
+        find: () => Promise.resolve("zzzpkg"),
+        install: (_tex, name) => {
+          installed.push(name);
+          return Promise.resolve(true);
+        },
+      },
+    });
+    const outcome = await compiler.compile();
+    expect(installed).toEqual(["zzzpkg"]);
+    expect(outcome.message).toBe(
+      "zzznotapackage.sty is still missing after installing its package.",
+    );
+  }, 90_000);
 
   it("fails clearly when no file declares \\documentclass", async () => {
     const { compiler } = await compilerFor({ "notes.tex": "just text" });

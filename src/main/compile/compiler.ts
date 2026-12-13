@@ -39,6 +39,7 @@ export interface CompilerSources {
 }
 
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
+const MAX_PACKAGE_INSTALLS = 50;
 export const TEX_ENVIRONMENT: Readonly<Record<string, string>> = {
   max_print_line: "10000",
   error_line: "254",
@@ -193,49 +194,63 @@ export class Compiler {
       result = await runWith(options.force);
     }
     const outcome = await this.#outcome(rootFile, result, started);
-    return this.#resolveMissingPackage(outcome, tex, options, async () =>
+    return this.#resolveMissingPackages(outcome, tex, options, async () =>
       this.#outcome(rootFile, await runWith(true), started),
     );
   }
 
-  async #resolveMissingPackage(
-    outcome: CompileOutcome,
+  async #resolveMissingPackages(
+    firstOutcome: CompileOutcome,
     tex: TexInstall,
     options: CompileOptions,
     rerun: () => Promise<CompileOutcome>,
   ): Promise<CompileOutcome> {
-    const missingFile = outcome.status === "failed" ? findMissingFile(outcome.log) : null;
     const packages = this.sources.packages;
-    if (missingFile === null || packages === undefined) {
-      return outcome;
+    if (packages === undefined) {
+      return firstOutcome;
     }
-    options.onProgress?.(`Looking up the package that provides ${missingFile}`);
-    const packageName = await packages.find(tex, missingFile);
+    const attempted = new Set<string>();
+    let outcome = firstOutcome;
     const addProblem = (message: string): CompileOutcome => ({
       ...outcome,
       message,
       problems: [{ severity: "error", file: null, line: null, message }, ...outcome.problems],
     });
-    if (packageName === null) {
-      return addProblem(
-        tex.managed
-          ? `${missingFile} is missing and no package providing it was found. Check the network connection.`
-          : `${missingFile} is missing. Install the package that provides it with your TeX distribution.`,
-      );
+    for (;;) {
+      const missingFile = outcome.status === "failed" ? findMissingFile(outcome.log) : null;
+      if (missingFile === null) {
+        return outcome;
+      }
+      if (attempted.has(missingFile)) {
+        return addProblem(`${missingFile} is still missing after installing its package.`);
+      }
+      if (attempted.size === MAX_PACKAGE_INSTALLS) {
+        return addProblem(`${missingFile} is missing. Compile again to install more packages.`);
+      }
+      attempted.add(missingFile);
+      options.onProgress?.(`Looking up the package that provides ${missingFile}`);
+      const packageName = await packages.find(tex, missingFile);
+      if (packageName === null) {
+        return addProblem(
+          tex.managed
+            ? `${missingFile} is missing and no package providing it was found. Check the network connection.`
+            : `${missingFile} is missing. Install the package that provides it with your TeX distribution.`,
+        );
+      }
+      if (!tex.managed) {
+        return addProblem(
+          `${missingFile} is missing. Install it with: tlmgr install ${packageName} (may need administrator rights).`,
+        );
+      }
+      options.onProgress?.(`Installing ${packageName}`);
+      if (!(await packages.install(tex, packageName))) {
+        return addProblem(
+          `Package ${packageName} (provides ${missingFile}) could not be installed. Check the network connection.`,
+        );
+      }
+      options.onProgress?.(`Installed ${packageName}, compiling again`);
+      outcome = await rerun();
     }
-    if (!tex.managed) {
-      return addProblem(
-        `${missingFile} is missing. Install it with: tlmgr install ${packageName} (may need administrator rights).`,
-      );
-    }
-    options.onProgress?.(`Installing ${packageName}`);
-    if (!(await packages.install(tex, packageName))) {
-      return addProblem(
-        `Package ${packageName} (provides ${missingFile}) could not be installed. Check the network connection.`,
-      );
-    }
-    options.onProgress?.(`Installed ${packageName}, compiling again`);
-    return rerun();
   }
 
   async #prepareBuildDir(): Promise<void> {
