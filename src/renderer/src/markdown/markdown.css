@@ -1,7 +1,6 @@
 .md-body {
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: var(--editor-font-size, 14px);
   line-height: 1.65;
   overflow-wrap: break-word;
   user-select: text;

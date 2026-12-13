@@ -63,6 +63,8 @@ function fakeView() {
     focus() {
       return undefined;
     },
+    scrollDOM: { scrollTop: 0 },
+    lineBlockAtHeight: () => ({ from: 0 }),
   };
   return view;
 }
@@ -145,6 +147,8 @@ async function openWorkspace(
     }),
     writeFile,
     backupFile,
+    openExternal: vi.fn(() => Promise.resolve()),
+    readImageFile: vi.fn(() => Promise.resolve(new Uint8Array([1]))),
     readIndex: () => Promise.resolve(null),
     resolveBibEntry: () => Promise.resolve({ ok: false, kind: "unrecognized", message: "" }),
     addBibEntry: vi.fn(() => Promise.resolve({ ok: true, key: "key" })),
@@ -1525,5 +1529,86 @@ describe("Workspace markdown modes", () => {
     await workspace.openMatch(NOTES);
 
     expect(mode(workspace)).toBe("reading");
+  });
+});
+
+describe("Workspace markdown documents", () => {
+  const NOTES = "notes.md";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function openNotes() {
+    const editor = await openWorkspace({ files: [NOTES, "b.md"] });
+    await editor.workspace.openFile(NOTES, "permanent");
+    const changed: string[] = [];
+    editor.workspace.onDocumentChanged((path) => changed.push(path));
+    const changeNotes = async (text: string) => {
+      editor.disk.set(NOTES, text);
+      editor.notifyFileChanged(NOTES);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { ...editor, changed, changeNotes };
+  }
+
+  it("announces a disk change to the active file", async () => {
+    const { workspace, changed, changeNotes } = await openNotes();
+
+    await changeNotes("new");
+
+    expect(changed).toContain(NOTES);
+    expect(workspace.documentText(NOTES)).toBe("new");
+  });
+
+  it("announces a disk change to an inactive file", async () => {
+    const { workspace, changed, changeNotes } = await openNotes();
+    await workspace.openFile(PATH, "permanent");
+
+    await changeNotes("new");
+
+    expect(changed).toContain(NOTES);
+    expect(workspace.documentText(NOTES)).toBe("new");
+  });
+
+  it("announces a reload after a locked task", async () => {
+    const { workspace, disk, changed } = await openNotes();
+
+    await workspace.runLocked(() => {
+      disk.set(NOTES, "pulled");
+      return Promise.resolve();
+    });
+
+    expect(changed).toContain(NOTES);
+    expect(workspace.documentText(NOTES)).toBe("pulled");
+  });
+
+  it("opens web links outside and project links in a tab", async () => {
+    const { workspace, api } = await openNotes();
+
+    workspace.followLink(NOTES, "https://x.org");
+    workspace.followLink(NOTES, "javascript:alert(1)");
+    workspace.followLink(NOTES, "b.md");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(api.openExternal).toHaveBeenCalledExactlyOnceWith("https://x.org");
+    expect(workspace.getSnapshot().activePath).toBe("b.md");
+  });
+
+  it("scrolls the reading view to a linked heading", async () => {
+    const { workspace, changeNotes } = await openNotes();
+    await changeNotes("intro\n\n## Part two");
+    workspace.setMarkdownMode("reading");
+    const scrolled: string[] = [];
+    workspace.onReadingScroll((path) => scrolled.push(path));
+
+    workspace.followLink(NOTES, "#part-two");
+
+    expect(scrolled).toEqual([NOTES]);
+    expect(workspace.readingLine(NOTES)).toBe(3);
   });
 });

@@ -1411,6 +1411,18 @@ input {
   border-bottom: none;
 }
 
+.markdown-reading {
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 32px 64px;
+  outline: none;
+}
+
+.markdown-reading .md-body {
+  max-width: 46rem;
+  margin: 0 auto;
+}
+
 .conflict-bar {
   display: flex;
   flex-wrap: wrap;

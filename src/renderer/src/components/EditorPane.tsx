@@ -9,6 +9,7 @@ import { paneRegistry } from "../panes/pane-registry";
 import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-context";
 import { EditorFindBar } from "./find/EditorFindBar";
 import { MarkdownBar } from "./MarkdownBar";
+import { MarkdownReadingView } from "./MarkdownReadingView";
 import { ConflictBar } from "./git/ConflictBar";
 import { DiffView } from "./git/DiffView";
 import { PdfFileView } from "./PdfFileView";
@@ -38,7 +39,12 @@ function dropSide(event: DragEvent<HTMLElement>): DropTarget["side"] {
 
 export function EditorPane() {
   const workspace = useWorkspace();
-  const { openPaths, activePath, previewPath, dirtyPaths, settings } = useWorkspaceSnapshot();
+  const { openPaths, activePath, previewPath, dirtyPaths, settings, layout } =
+    useWorkspaceSnapshot();
+  const readingPath =
+    layout.markdownMode === "reading" && activePath !== null && isMarkdown(activePath)
+      ? activePath
+      : null;
   const editorFontSize = settings?.editorFontSize;
   const hostRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -90,6 +96,12 @@ export function EditorPane() {
       ?.querySelector(".tab--active")
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activePath, openPaths]);
+
+  useLayoutEffect(() => {
+    if (readingPath === null) {
+      workspace.restoreEditorPosition();
+    }
+  }, [readingPath, activePath, workspace]);
 
   const endDrag = () => {
     setDragged(null);
@@ -174,9 +186,10 @@ export function EditorPane() {
           <div
             className="editor-host"
             ref={hostRef}
-            hidden={activePath === null || !usesTextEditor(activePath)}
+            hidden={activePath === null || !usesTextEditor(activePath) || readingPath !== null}
           />
           <EditorFindBar />
+          {readingPath !== null && <MarkdownReadingView key={readingPath} path={readingPath} />}
           {openPaths.filter(isPdf).map((path) => (
             <PdfFileView key={path} path={path} hidden={path !== activePath} />
           ))}

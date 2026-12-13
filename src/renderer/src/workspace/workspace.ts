@@ -43,6 +43,8 @@ import {
   type GitState,
 } from "../../../shared/git";
 import { DebouncedSaver } from "../editor/autosave";
+import { ImageStore } from "../markdown/image-store";
+import { headingLine, resolveLink } from "../markdown/links";
 import { diagnosticsFor } from "../editor/diagnostics";
 import {
   conflictBlocks,
@@ -218,6 +220,11 @@ export class Workspace {
   readonly #editorSyncListeners = new Set<(event: EditorSyncEvent) => void>();
   readonly #pdfFileListeners = new Set<(path: string) => void>();
   readonly #listeners = new Set<() => void>();
+  readonly #documentListeners = new Set<(path: string) => void>();
+  readonly #readingScrollListeners = new Set<(path: string) => void>();
+  readonly #readingLines = new Map<string, number>();
+  readonly #images = new ImageStore((path) => this.api.readImageFile(path));
+  #pendingScroll: { readonly position: number; readonly y: "start" | "center" } | null = null;
   readonly #states = new Map<string, EditorState>();
   readonly #savedText = new Map<string, string>();
   readonly #saver: DebouncedSaver;
@@ -326,6 +333,112 @@ export class Workspace {
     };
   }
 
+  documentText(path: string): string | null {
+    return this.#states.get(path)?.doc.toString() ?? null;
+  }
+
+  onDocumentChanged(listener: (path: string) => void): () => void {
+    this.#documentListeners.add(listener);
+    return () => {
+      this.#documentListeners.delete(listener);
+    };
+  }
+
+  onReadingScroll(listener: (path: string) => void): () => void {
+    this.#readingScrollListeners.add(listener);
+    return () => {
+      this.#readingScrollListeners.delete(listener);
+    };
+  }
+
+  readingLine(path: string): number {
+    return this.#readingLines.get(path) ?? 1;
+  }
+
+  setReadingLine(path: string, line: number): void {
+    this.#readingLines.set(path, line);
+  }
+
+  restoreEditorPosition(): void {
+    const view = this.#view;
+    const pending = this.#pendingScroll;
+    if (view === null || pending === null) {
+      return;
+    }
+    this.#pendingScroll = null;
+    const position = Math.min(pending.position, view.state.doc.length);
+    view.dispatch({ effects: EditorView.scrollIntoView(position, { y: pending.y }) });
+    view.focus();
+  }
+
+  imageUrl(path: string): Promise<string> {
+    return this.#images.url(path);
+  }
+
+  followLink(fromPath: string, href: string): void {
+    const target = resolveLink(fromPath, href);
+    if (target.kind === "external") {
+      void this.#guard(() => this.api.openExternal(target.url));
+    } else if (target.kind === "anchor") {
+      void this.#showHeading(fromPath, target.slug);
+    } else if (target.kind === "file" && isOpenable(target.path)) {
+      const { path, slug } = target;
+      void this.openFile(path, "permanent").then(() =>
+        slug === null ? undefined : this.#showHeading(path, slug),
+      );
+    }
+  }
+
+  async #showHeading(path: string, slug: string): Promise<void> {
+    const text = this.documentText(path);
+    const line = text === null ? null : headingLine(text, slug);
+    if (line === null) {
+      return;
+    }
+    if (this.#snapshot.layout.markdownMode !== "reading") {
+      await this.revealLine(path, line);
+      return;
+    }
+    this.setReadingLine(path, line);
+    this.#readingScrollListeners.forEach((listener) => {
+      listener(path);
+    });
+  }
+
+  #rememberPosition(mode: MarkdownMode): void {
+    const view = this.#view;
+    const path = this.#snapshot.activePath;
+    const wasReading = this.#snapshot.layout.markdownMode === "reading";
+    if (
+      view === null ||
+      path === null ||
+      !isMarkdown(path) ||
+      wasReading === (mode === "reading")
+    ) {
+      return;
+    }
+    const { doc } = view.state;
+    if (mode === "reading") {
+      const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
+      this.setReadingLine(path, doc.lineAt(top).number);
+    } else {
+      this.#pendingScroll = {
+        position: lineStart(doc, this.readingLine(path)).from,
+        y: "start",
+      };
+    }
+  }
+
+  #setState(path: string, state: EditorState): void {
+    const previous = this.#states.get(path);
+    this.#states.set(path, state);
+    if (previous !== undefined && previous.doc !== state.doc) {
+      this.#documentListeners.forEach((listener) => {
+        listener(path);
+      });
+    }
+  }
+
   attachView(view: EditorView | null): void {
     this.#view = view;
     this.#syncView();
@@ -423,6 +536,7 @@ export class Workspace {
   }
 
   setMarkdownMode(mode: MarkdownMode): void {
+    this.#rememberPosition(mode);
     this.setLayout(
       mode === "reading" ? { markdownMode: mode } : { markdownMode: mode, markdownEditMode: mode },
     );
@@ -465,6 +579,9 @@ export class Workspace {
 
   async #adopt(project: ProjectInfo): Promise<void> {
     await this.#saver.flushAll();
+    this.#images.clear();
+    this.#readingLines.clear();
+    this.#pendingScroll = null;
     const saved = this.#snapshot.settings?.projectLayouts[project.root];
     this.#states.clear();
     this.#savedText.clear();
@@ -562,7 +679,7 @@ export class Workspace {
         return;
       }
       const text = result.value;
-      this.#states.set(path, this.#initialState(path, text, 0));
+      this.#setState(path, this.#initialState(path, text, 0));
       this.#savedText.set(path, text);
     }
     const closing = replacedByOpen(this.#tabs(), path, mode);
@@ -661,6 +778,9 @@ export class Workspace {
     const index = this.#snapshot.openPaths.indexOf(path);
     const tabs = closeTab(this.#tabs(), path);
     this.#discard(path);
+    if (!tabs.openPaths.some(isMarkdown)) {
+      this.#images.clear();
+    }
     const activePath =
       this.#snapshot.activePath === path
         ? (tabs.openPaths[Math.min(index, tabs.openPaths.length - 1)] ?? null)
@@ -693,6 +813,9 @@ export class Workspace {
       this.leaveReading();
     }
     const selection = select(view.state.doc);
+    if (this.#pendingScroll !== null) {
+      this.#pendingScroll = { position: selection.from, y: "center" };
+    }
     view.dispatch({
       selection,
       effects: EditorView.scrollIntoView(selection.from, { y: "center" }),
@@ -748,6 +871,9 @@ export class Workspace {
       const line = doc.line(Math.min(match.line, doc.lines));
       const from = Math.min(line.from + match.column, line.to);
       const to = Math.min(from + match.length, line.to);
+      if (this.#pendingScroll !== null) {
+        this.#pendingScroll = { position: from, y: "center" };
+      }
       view.dispatch({
         selection: EditorSelection.range(from, to),
         effects: EditorView.scrollIntoView(from, { y: "center" }),
@@ -1020,7 +1146,7 @@ export class Workspace {
   #freshBuffer(path: string, previous: EditorState, text: string): void {
     this.#saver.cancel(path);
     const head = Math.min(previous.selection.main.head, text.length);
-    this.#states.set(path, this.#initialState(path, text, head));
+    this.#setState(path, this.#initialState(path, text, head));
     this.#savedText.set(path, text);
     this.#setDirty(path, false);
     this.#setConflict(path, false);
@@ -1063,7 +1189,7 @@ export class Workspace {
   #createState(path: string, text: string): EditorState {
     const hooks: EditorHooks = {
       onStateChanged: (state) => {
-        this.#states.set(path, state);
+        this.#setState(path, state);
         this.#refreshConflictCount();
       },
       onContentShift: () => {
@@ -1261,9 +1387,9 @@ export class Workspace {
     };
     if (this.#view !== null && this.#snapshot.activePath === path) {
       this.#view.dispatch(transaction);
-      this.#states.set(path, this.#view.state);
+      this.#setState(path, this.#view.state);
     } else {
-      this.#states.set(path, state.update(transaction).state);
+      this.#setState(path, state.update(transaction).state);
     }
     this.#savedText.set(path, text);
     this.#setDirty(path, false);
@@ -1310,9 +1436,9 @@ export class Workspace {
       const spec = specFor(path, state);
       if (this.#view !== null && this.#snapshot.activePath === path) {
         this.#view.dispatch(spec);
-        this.#states.set(path, this.#view.state);
+        this.#setState(path, this.#view.state);
       } else {
-        this.#states.set(path, state.update(spec).state);
+        this.#setState(path, state.update(spec).state);
       }
     }
   }
@@ -1395,7 +1521,7 @@ export class Workspace {
     const state = this.#vimMode()
       ? stored.update({ selection: vimCursorSelection(stored.selection) }).state
       : stored;
-    this.#states.set(path, state);
+    this.#setState(path, state);
     this.#emitEditorSync("quiet");
     view.setState(state);
   }
