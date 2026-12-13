@@ -19,3 +19,19 @@ describe("math delimiters", () => {
     expect(frontMatterEnd(["text", "---", "a: 1", "---"])).toBeNull();
   });
 });
+
+describe("front matter against a leading divider", () => {
+  it.each([
+    [["---", "", "# Title", "", "text", "", "---"]],
+    [["---", "# Title", "text", "---"]],
+    [["---", "title: x", "", "Some prose.", "---"]],
+  ])("is not front matter: %j", (lines) => {
+    expect(frontMatterEnd(lines)).toBeNull();
+  });
+
+  it("accepts comments, lists, nesting and quoted keys", () => {
+    const lines = ["---", "# meta", "tags:", "- a", '"long key": 1', "map:", "  k: v", "", "---"];
+
+    expect(frontMatterEnd(lines)).toBe(8);
+  });
+});

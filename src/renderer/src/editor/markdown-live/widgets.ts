@@ -20,6 +20,10 @@ export class BulletWidget extends WidgetType {
     bullet.textContent = "•";
     return bullet;
   }
+
+  override ignoreEvent(): boolean {
+    return false;
+  }
 }
 
 export class RuleWidget extends WidgetType {
@@ -29,6 +33,10 @@ export class RuleWidget extends WidgetType {
 
   toDOM(): HTMLElement {
     return element("span", "cm-md-rule");
+  }
+
+  override ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -81,6 +89,10 @@ export class MathWidget extends WidgetType {
     math.innerHTML = renderMath(this.tex, this.display);
     return math;
   }
+
+  override ignoreEvent(): boolean {
+    return false;
+  }
 }
 
 export class ImageWidget extends WidgetType {
@@ -103,6 +115,10 @@ export class ImageWidget extends WidgetType {
     wrapper.append(image);
     hydrate(view, wrapper);
     return wrapper;
+  }
+
+  override ignoreEvent(): boolean {
+    return false;
   }
 }
 
