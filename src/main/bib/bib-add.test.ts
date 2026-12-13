@@ -22,6 +22,7 @@ async function openProject(files: Record<string, string>) {
     treeChanged: vi.fn(),
     fileChanged: vi.fn(),
     sourcesChanged: vi.fn(),
+    nameChanged: vi.fn(),
   });
   sessions.push(session);
   return { root, session };

@@ -2,6 +2,7 @@ import { app, Menu, type MenuItemConstructorOptions } from "electron";
 import { basename } from "node:path";
 import type { MenuCommand } from "../shared/api";
 import { commandDefinitions } from "../shared/commands";
+import { readProjectNameSync } from "./project/settings";
 
 export interface MenuOptions {
   readonly recentProjects: readonly string[];
@@ -57,7 +58,7 @@ export function installApplicationMenu({
           label: "Open Recent",
           enabled: recentProjects.length > 0,
           submenu: recentProjects.map((root) => ({
-            label: basename(root),
+            label: readProjectNameSync(root) ?? basename(root),
             sublabel: root,
             click: () => {
               openRecent(root);

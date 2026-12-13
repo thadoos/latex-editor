@@ -55,6 +55,8 @@ const WELCOME: WorkspaceSnapshot = {
   dialog: null,
   tabSwitcher: null,
   sidebarView: "files",
+  recentNames: {},
+  renameRoot: null,
 };
 
 const EDITING: WorkspaceSnapshot = {

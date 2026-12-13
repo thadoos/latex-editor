@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Modal } from "./Modal";
 
 interface DialogProps {
@@ -7,11 +7,20 @@ interface DialogProps {
   readonly children: ReactNode;
   readonly footer: ReactNode;
   readonly wide?: boolean;
+  readonly initialFocusRef?: RefObject<HTMLElement | null>;
 }
 
-export function Dialog({ title, onClose, children, footer, wide = false }: DialogProps) {
+export function Dialog({
+  title,
+  onClose,
+  children,
+  footer,
+  wide = false,
+  initialFocusRef,
+}: DialogProps) {
   return (
     <Modal
+      initialFocusRef={initialFocusRef}
       placement="center"
       panelClassName={`dialog ${wide ? "dialog--wide" : ""}`}
       label={title}

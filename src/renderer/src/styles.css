@@ -1944,6 +1944,10 @@ input {
   white-space: pre-wrap;
 }
 
+.dialog .branch-form__input {
+  margin-bottom: 8px;
+}
+
 .dialog__actions {
   display: flex;
   justify-content: flex-end;

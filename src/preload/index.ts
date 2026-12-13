@@ -51,6 +51,19 @@ const api: LatexAppApi = {
     subscribe(IpcChannel.recentProjectsChanged, () => {
       listener();
     }),
+  showProjectMenu: () => ipcRenderer.invoke(IpcChannel.showProjectMenu) as Promise<void>,
+  onProjectRenameRequested: (listener) =>
+    subscribe(IpcChannel.projectRenameRequested, (payload) => {
+      listener(payload as string);
+    }),
+  renameProject: (root, name) =>
+    ipcRenderer.invoke(IpcChannel.renameProject, root, name) as Promise<void>,
+  onProjectNameChanged: (listener) =>
+    subscribe(IpcChannel.projectNameChanged, (payload) => {
+      listener(payload as string);
+    }),
+  getRecentProjectNames: () =>
+    ipcRenderer.invoke(IpcChannel.recentProjectNames) as Promise<Record<string, string>>,
   showFileMenu: (path) => ipcRenderer.invoke(IpcChannel.showFileMenu, path) as Promise<void>,
   onFileHistoryRequested: (listener) =>
     subscribe(IpcChannel.fileHistoryRequested, (payload) => {

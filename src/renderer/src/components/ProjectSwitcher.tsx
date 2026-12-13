@@ -15,7 +15,7 @@ const SHORTCUT_PREFIX = window.latexApp.platform === "darwin" ? "⌘" : "Ctrl+";
 
 export function ProjectSwitcher() {
   const workspace = useWorkspace();
-  const { settings, project } = useWorkspaceSnapshot();
+  const { settings, project, recentNames } = useWorkspaceSnapshot();
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -45,10 +45,16 @@ export function ProjectSwitcher() {
   const needle = query.trim().toLowerCase();
   const recent: SwitcherItem[] = (settings?.recentProjects ?? [])
     .filter((root) => root !== project?.root)
-    .filter((root) => needle === "" || root.toLowerCase().includes(needle))
-    .map((root) => ({
+    .map((root) => ({ root, label: recentNames[root] ?? folderName(root) }))
+    .filter(
+      ({ root, label }) =>
+        needle === "" ||
+        label.toLowerCase().includes(needle) ||
+        root.toLowerCase().includes(needle),
+    )
+    .map(({ root, label }) => ({
       id: root,
-      label: folderName(root),
+      label,
       detail: displayPath(root),
       stacked: true,
       run: () => {

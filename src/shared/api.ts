@@ -236,6 +236,11 @@ export interface LatexAppApi {
   openProject(root?: string): Promise<ProjectInfo | null>;
   showRecentProjectMenu(root: string): Promise<void>;
   onRecentProjectsChanged(listener: () => void): Unsubscribe;
+  showProjectMenu(): Promise<void>;
+  onProjectRenameRequested(listener: (root: string) => void): Unsubscribe;
+  renameProject(root: string, name: string): Promise<void>;
+  onProjectNameChanged(listener: (name: string) => void): Unsubscribe;
+  getRecentProjectNames(): Promise<Readonly<Record<string, string>>>;
   showFileMenu(path: string): Promise<void>;
   onFileHistoryRequested(listener: (path: string) => void): Unsubscribe;
   readFile(path: string): Promise<string>;
@@ -333,6 +338,11 @@ export const IpcChannel = {
   openProject: "project:open",
   showRecentProjectMenu: "project:recent-menu",
   recentProjectsChanged: "project:recents-changed",
+  showProjectMenu: "project:menu",
+  projectRenameRequested: "project:rename-requested",
+  renameProject: "project:rename",
+  projectNameChanged: "project:name-changed",
+  recentProjectNames: "project:recent-names",
   showFileMenu: "file:menu",
   fileHistoryRequested: "file:history-requested",
   readFile: "file:read",

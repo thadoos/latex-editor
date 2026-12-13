@@ -23,6 +23,7 @@ async function openProject(files: Record<string, string>) {
     treeChanged: vi.fn(),
     fileChanged: vi.fn(),
     sourcesChanged: vi.fn(),
+    nameChanged: vi.fn(),
   };
   const session = await ProjectSession.open(root, () => Promise.resolve(null), events);
   sessions.push(session);
@@ -63,6 +64,41 @@ describe("ProjectSession external changes", () => {
     await externalWrite(root, "main.tex", "two");
     events.sourcesChanged.mockClear();
     await externalWrite(root, "main.tex", "one");
+
+    expect(events.sourcesChanged).toHaveBeenCalled();
+  });
+});
+
+describe("ProjectSession name", () => {
+  it("info uses the custom name", async () => {
+    const { session } = await openProject({ ".latexapp.json": '{"name":"Thesis"}' });
+
+    expect(session.info().name).toBe("Thesis");
+  });
+
+  it("rename updates info and emits nameChanged once", async () => {
+    const { session, events } = await openProject({ "main.tex": "one" });
+
+    await session.rename("Thesis");
+    await delay(SETTLE_MS);
+
+    expect(session.info().name).toBe("Thesis");
+    expect(events.nameChanged).toHaveBeenCalledExactlyOnceWith("Thesis");
+  });
+
+  it("an external name edit emits nameChanged but not sourcesChanged", async () => {
+    const { root, events } = await openProject({ ".latexapp.json": '{"name":"Old"}' });
+
+    await externalWrite(root, ".latexapp.json", '{"name":"New"}');
+
+    expect(events.nameChanged).toHaveBeenCalledExactlyOnceWith("New");
+    expect(events.sourcesChanged).not.toHaveBeenCalled();
+  });
+
+  it("an external engine edit still emits sourcesChanged", async () => {
+    const { root, events } = await openProject({ ".latexapp.json": '{"engine":"pdflatex"}' });
+
+    await externalWrite(root, ".latexapp.json", '{"engine":"xelatex"}');
 
     expect(events.sourcesChanged).toHaveBeenCalled();
   });

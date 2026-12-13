@@ -19,6 +19,7 @@ import { canTrustNewProject } from "./git/folder-trust";
 import type { GitService } from "./git/git-service";
 import { ProjectGit } from "./git/project-git";
 import { ProjectSession } from "./project/session";
+import { readProjectNameSync, writeProjectName } from "./project/settings";
 import { writeTemplate } from "./project/templates";
 import { sanitiseSettingsPatch, type AppSettingsStore } from "./settings/app-settings";
 import { switchOnceSaved } from "./switch-guard";
@@ -216,6 +217,11 @@ export function registerIpc({
           broadcast(IpcChannel.sourcesChanged, null);
           refreshGit();
         },
+        nameChanged: (name) => {
+          broadcast(IpcChannel.projectNameChanged, name);
+          refreshGit();
+          onSettingsChanged();
+        },
       },
       settings.current.showHiddenFiles,
     );
@@ -282,6 +288,14 @@ export function registerIpc({
     };
     const menu = Menu.buildFromTemplate([
       {
+        label: "Rename Project…",
+        click: () => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send(IpcChannel.projectRenameRequested, root);
+          }
+        },
+      },
+      {
         label: "Remove from List",
         click: () => {
           void forget();
@@ -290,6 +304,51 @@ export function registerIpc({
     ]);
     menu.popup({ window });
   });
+
+  handle(IpcChannel.showProjectMenu, (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window === null || session === null) {
+      return;
+    }
+    const { root } = session;
+    const menu = Menu.buildFromTemplate([
+      {
+        label: "Rename Project…",
+        click: () => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send(IpcChannel.projectRenameRequested, root);
+          }
+        },
+      },
+    ]);
+    menu.popup({ window });
+  });
+
+  handle(IpcChannel.renameProject, async (event, requestedRoot, requestedName) => {
+    const root = requireString(requestedRoot, "root");
+    const name = requireString(requestedName, "name");
+    if (session?.root === root) {
+      await session.rename(name);
+      return;
+    }
+    if (!settings.current.recentProjects.includes(root)) {
+      throw new Error("Only open or recent projects can be renamed");
+    }
+    await writeProjectName(root, name);
+    onSettingsChanged();
+    if (!event.sender.isDestroyed()) {
+      event.sender.send(IpcChannel.recentProjectsChanged);
+    }
+  });
+
+  handle(IpcChannel.recentProjectNames, () =>
+    Object.fromEntries(
+      settings.current.recentProjects.flatMap((root) => {
+        const name = readProjectNameSync(root);
+        return name === null ? [] : [[root, name]];
+      }),
+    ),
+  );
 
   handle(IpcChannel.showFileMenu, (event, requestedPath) => {
     const path = requireString(requestedPath, "path");

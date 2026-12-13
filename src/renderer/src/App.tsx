@@ -9,6 +9,7 @@ import { EditorPane } from "./components/EditorPane";
 import { NewProjectDialog } from "./components/NewProjectDialog";
 import { QuickPopup } from "./components/popup/QuickPopup";
 import { PreviewPane } from "./components/PreviewPane";
+import { RenameProjectDialog } from "./components/RenameProjectDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { commitTabSwitch } from "./components/switcher/commit-tab-switch";
 import { Sidebar } from "./components/Sidebar";
@@ -214,7 +215,7 @@ function ProjectWorkspace() {
 
 export function App() {
   const workspace = useWorkspace();
-  const { error, project, dialog, settings } = useWorkspaceSnapshot();
+  const { error, project, dialog, settings, renameRoot } = useWorkspaceSnapshot();
   const git = useProjectGitStore(project?.root ?? null, workspace);
   const windowButtons = useWindowButtons();
   const projectRoot = project?.root ?? null;
@@ -303,6 +304,9 @@ export function App() {
       )}
       {dialog === "new-project" && <NewProjectDialog />}
       {dialog === "add-bib" && project !== null && <AddBibEntryDialog />}
+      {dialog === "rename-project" && renameRoot !== null && (
+        <RenameProjectDialog key={renameRoot} />
+      )}
       {(dialog === "settings" || dialog === "shortcuts") && <SettingsDialog />}
       {(dialog === "command-palette" ||
         dialog === "tab-switcher" ||

@@ -190,8 +190,15 @@ export function Sidebar({
           title={`${project.root}\nSwitch project (⇧⌘O)`}
           aria-haspopup="dialog"
           aria-expanded={dialog === "switch-project"}
-          onClick={() => {
+          onClick={(event) => {
+            if (event.ctrlKey && window.latexApp.platform === "darwin") {
+              return;
+            }
             workspace.setDialog(dialog === "switch-project" ? null : "switch-project");
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            void window.latexApp.showProjectMenu();
           }}
         >
           <span className="sidenav__project-name">{project.name}</span>

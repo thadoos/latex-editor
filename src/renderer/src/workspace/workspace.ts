@@ -107,6 +107,8 @@ export interface WorkspaceSnapshot {
   readonly dialog: WorkspaceDialog;
   readonly tabSwitcher: TabSwitcher | null;
   readonly sidebarView: SidebarView;
+  readonly recentNames: Readonly<Record<string, string>>;
+  readonly renameRoot: string | null;
 }
 
 export type SidebarView = "files" | "git" | "outline" | "bibliography";
@@ -120,6 +122,7 @@ export type WorkspaceDialog =
   | "search"
   | "command-palette"
   | "tab-switcher"
+  | "rename-project"
   | null;
 
 export const DEFAULT_LAYOUT: ProjectLayout = {
@@ -227,7 +230,10 @@ export class Workspace {
     dialog: null,
     tabSwitcher: null,
     sidebarView: "files",
+    recentNames: {},
+    renameRoot: null,
   };
+  #adopted: ProjectInfo | null = null;
   #recentPaths: readonly string[] = [];
   #layoutTimer: ReturnType<typeof setTimeout> | null = null;
   #indexTimer: ReturnType<typeof setTimeout> | null = null;
@@ -322,8 +328,18 @@ export class Workspace {
     api.onRecentProjectsChanged(() => {
       void this.refreshSettings();
     });
+    api.onProjectNameChanged((name) => {
+      const { project } = this.#snapshot;
+      if (project !== null) {
+        this.#update({ project: { ...project, name } });
+      }
+    });
+    api.onProjectRenameRequested((renameRoot) => {
+      this.#update({ dialog: "rename-project", renameRoot });
+    });
     void api.getSettings().then((settings) => {
       this.#update({ settings });
+      void this.#refreshRecentNames();
     });
     void api.getUpdateStatus().then((update) => {
       this.#update({ update });
@@ -506,6 +522,31 @@ export class Workspace {
   async refreshSettings(): Promise<void> {
     const settings = await this.api.getSettings();
     this.#update({ settings });
+    await this.#refreshRecentNames();
+  }
+
+  async renameProject(name: string): Promise<string | null> {
+    const { renameRoot } = this.#snapshot;
+    if (renameRoot === null) {
+      return null;
+    }
+    try {
+      await this.#saver.flushAll();
+      await this.api.renameProject(renameRoot, name);
+    } catch (error) {
+      return errorMessage(error);
+    }
+    if (this.#snapshot.dialog === "rename-project") {
+      this.#update({ dialog: null });
+    }
+    return null;
+  }
+
+  async #refreshRecentNames(): Promise<void> {
+    const recentNames = await this.api.getRecentProjectNames().catch(() => null);
+    if (recentNames !== null) {
+      this.#update({ recentNames });
+    }
   }
 
   async zoomEditorFont(action: ZoomAction): Promise<void> {
@@ -611,6 +652,7 @@ export class Workspace {
     this.#savedText.clear();
     this.#gitRepo = false;
     this.#gitStatusLoaded = false;
+    this.#adopted = project;
     this.#update({
       project,
       tree: project.tree,
@@ -683,7 +725,7 @@ export class Workspace {
   }
 
   openFile(path: string, mode: OpenMode = "preview"): Promise<void> {
-    const { project } = this.#snapshot;
+    const project = this.#adopted;
     const opened = this.#opening.then(() => this.#open(project, path, mode));
     this.#opening = opened.catch(() => undefined);
     return opened;
@@ -694,12 +736,12 @@ export class Workspace {
   }
 
   async #open(project: ProjectInfo | null, path: string, mode: OpenMode): Promise<void> {
-    if (!(isDiffKey(path) || isOpenable(path)) || this.#snapshot.project !== project) {
+    if (!(isDiffKey(path) || isOpenable(path)) || this.#adopted !== project) {
       return;
     }
     if (isEditable(path) && !this.#states.has(path)) {
       const result = await this.#guard(() => this.api.readFile(path));
-      if (result === null || this.#snapshot.project !== project) {
+      if (result === null || this.#adopted !== project) {
         return;
       }
       const text = result.value;
@@ -709,7 +751,7 @@ export class Workspace {
     const closing = replacedByOpen(this.#tabs(), path, mode);
     if (closing !== null) {
       await this.#saver.flush(closing);
-      if (this.#snapshot.project !== project) {
+      if (this.#adopted !== project) {
         return;
       }
     }
@@ -1286,16 +1328,16 @@ export class Workspace {
   }
 
   async #requestGatedCompile(...options: Parameters<LatexAppApi["requestCompile"]>): Promise<void> {
-    const { project } = this.#snapshot;
+    const project = this.#adopted;
     await this.#firstGitStatus();
-    if (this.#snapshot.project === project && this.#snapshot.unresolved === 0) {
+    if (this.#adopted === project && this.#snapshot.unresolved === 0) {
       this.api.requestCompile(...options);
     }
   }
 
   async #firstGitStatus(): Promise<void> {
-    const { project } = this.#snapshot;
-    while (project !== null && this.#snapshot.project === project && !this.#gitStatusLoaded) {
+    const project = this.#adopted;
+    while (project !== null && this.#adopted === project && !this.#gitStatusLoaded) {
       await (this.#runningGitStatus ?? this.#pendingGitStatus ?? this.#refreshGitStatus());
     }
   }
@@ -1326,12 +1368,12 @@ export class Workspace {
   }
 
   async #loadGitStatus(): Promise<void> {
-    const { project } = this.#snapshot;
+    const project = this.#adopted;
     if (project === null) {
       return;
     }
     const state = await this.api.gitState().catch(() => null);
-    if (this.#snapshot.project !== project) {
+    if (this.#adopted !== project) {
       return;
     }
     this.#gitStatusLoaded = true;
@@ -1509,16 +1551,16 @@ export class Workspace {
 
   async #refreshGitMarkers(): Promise<void> {
     const request = ++this.#gitMarkersRequest;
-    const { project, activePath: path } = this.#snapshot;
+    const project = this.#adopted;
+    const path = this.#snapshot.activePath;
     if (project === null || path === null || !usesTextEditor(path)) {
       return;
     }
     const changes = await this.#loadLineChanges(project, path);
-    const current = this.#snapshot;
     if (
       request !== this.#gitMarkersRequest ||
-      current.project !== project ||
-      current.activePath !== path
+      this.#adopted !== project ||
+      this.#snapshot.activePath !== path
     ) {
       return;
     }
@@ -1530,11 +1572,9 @@ export class Workspace {
   async #loadLineChanges(project: ProjectInfo, path: string): Promise<readonly GitLineChange[]> {
     try {
       await this.#latestGitStatus;
-      return this.#snapshot.project === project && this.#gitRepo
-        ? await this.api.gitLineChanges(path)
-        : [];
+      return this.#adopted === project && this.#gitRepo ? await this.api.gitLineChanges(path) : [];
     } catch {
-      if (this.#snapshot.project === project) {
+      if (this.#adopted === project) {
         this.#gitRepo = false;
       }
       return [];

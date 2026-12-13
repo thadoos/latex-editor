@@ -3,7 +3,7 @@ import { useWorkspace, useWorkspaceSnapshot } from "../workspace/workspace-conte
 
 export function Welcome() {
   const workspace = useWorkspace();
-  const { settings } = useWorkspaceSnapshot();
+  const { settings, recentNames } = useWorkspaceSnapshot();
   const recent = settings?.recentProjects ?? [];
 
   return (
@@ -50,7 +50,7 @@ export function Welcome() {
                       void workspace.showRecentProjectMenu(root);
                     }}
                   >
-                    <span className="recent__name">{folderName(root)}</span>
+                    <span className="recent__name">{recentNames[root] ?? folderName(root)}</span>
                     <span className="recent__path">{displayPath(root)}</span>
                   </button>
                 </li>

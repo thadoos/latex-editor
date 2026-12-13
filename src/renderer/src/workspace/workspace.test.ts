@@ -96,6 +96,8 @@ async function openWorkspace(
   ]);
   let notifyFileChanged: (path: string) => void = () => undefined;
   let notifyGitChanged: () => void = () => undefined;
+  let notifyNameChanged: (name: string) => void = () => undefined;
+  let requestRename: (root: string) => void = () => undefined;
   const writeFile = vi.fn(
     (path: string, text: string, baseText: string | null): Promise<SaveResult> => {
       if (baseText !== null && disk.get(path) !== baseText) {
@@ -121,6 +123,18 @@ async function openWorkspace(
     onProjectOpened: unsubscribe,
     onFlushRequest: unsubscribe,
     onRecentProjectsChanged: unsubscribe,
+    onProjectNameChanged: (listener: (name: string) => void) => {
+      notifyNameChanged = listener;
+      return () => undefined;
+    },
+    onProjectRenameRequested: (listener: (root: string) => void) => {
+      requestRename = listener;
+      return () => undefined;
+    },
+    renameProject: vi.fn<(root: string, name: string) => Promise<void>>(() => Promise.resolve()),
+    getRecentProjectNames: vi.fn<() => Promise<Readonly<Record<string, string>>>>(() =>
+      Promise.resolve({}),
+    ),
     installUpdate,
     onGitChanged: (listener: () => void) => {
       notifyGitChanged = listener;
@@ -185,6 +199,12 @@ async function openWorkspace(
     },
     notifyFileChanged: (path: string) => {
       notifyFileChanged(path);
+    },
+    notifyNameChanged: (name: string) => {
+      notifyNameChanged(name);
+    },
+    requestRename: (root = PROJECT.root) => {
+      requestRename(root);
     },
     setConflicts: (paths: readonly string[]) => {
       conflicts = paths;
@@ -1484,6 +1504,80 @@ describe("Workspace conflict count", () => {
     expect(editor.view.state.selection.main.head).toBe(second);
     editor.workspace.stepConflict("previous");
     expect(editor.view.state.selection.main.head).toBe(0);
+  });
+});
+
+describe("Workspace project name", () => {
+  it("a name change updates the project and keeps open tabs", async () => {
+    const editor = await openWorkspace();
+    await editor.workspace.openFile("other.tex", "permanent");
+
+    editor.notifyNameChanged("Thesis");
+
+    expect(editor.workspace.getSnapshot()).toMatchObject({
+      project: { ...PROJECT, name: "Thesis" },
+      openPaths: [PATH, "other.tex"],
+      activePath: "other.tex",
+    });
+  });
+
+  it("a rename request opens the rename dialog", async () => {
+    const editor = await openWorkspace();
+
+    editor.requestRename();
+
+    expect(editor.workspace.getSnapshot()).toMatchObject({
+      dialog: "rename-project",
+      renameRoot: PROJECT.root,
+    });
+  });
+
+  it("a rename request for a recent project renames that root", async () => {
+    const editor = await openWorkspace();
+    editor.requestRename("/other");
+    expect(editor.workspace.getSnapshot().renameRoot).toBe("/other");
+
+    await expect(editor.workspace.renameProject("Thesis")).resolves.toBeNull();
+
+    expect(editor.api.renameProject).toHaveBeenCalledWith("/other", "Thesis");
+    expect(editor.workspace.getSnapshot().dialog).toBeNull();
+  });
+
+  it("renameProject flushes pending saves before calling the API", async () => {
+    const editor = await openWorkspace();
+    const seen: (string | undefined)[] = [];
+    editor.api.renameProject.mockImplementation(() => {
+      seen.push(editor.disk.get(PATH));
+      return Promise.resolve();
+    });
+    editor.type("mine ");
+    editor.requestRename();
+
+    await editor.workspace.renameProject("Thesis");
+
+    expect(seen).toEqual(["mine one"]);
+    expect(editor.api.renameProject).toHaveBeenCalledWith(PROJECT.root, "Thesis");
+  });
+
+  it("renameProject returns the failure message and keeps the dialog open", async () => {
+    const editor = await openWorkspace();
+    editor.api.renameProject.mockRejectedValue(new Error("not saved"));
+    editor.requestRename();
+
+    await expect(editor.workspace.renameProject("Thesis")).resolves.toBe("not saved");
+
+    expect(editor.workspace.getSnapshot().dialog).toBe("rename-project");
+  });
+
+  it("loads recent names with settings", async () => {
+    const editor = await openWorkspace();
+    editor.api.getRecentProjectNames.mockResolvedValue({ "/other": "Thesis" });
+
+    await editor.workspace.refreshSettings();
+
+    await vi.waitFor(() => {
+      expect(editor.workspace.getSnapshot().recentNames).toEqual({ "/other": "Thesis" });
+    });
   });
 });
 

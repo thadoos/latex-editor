@@ -25,7 +25,12 @@ import { BUILD_DIR_NAME, SETTINGS_FILE_NAME } from "./ignore";
 import { createEntry, importEntries, type EntryKind } from "./file-ops";
 import { resolveRealProjectPath, toProjectRelative } from "./paths";
 import { buildProjectIndex } from "./project-index";
-import { DEFAULT_SETTINGS, readProjectSettings, type ProjectSettings } from "./settings";
+import {
+  DEFAULT_SETTINGS,
+  readProjectSettings,
+  writeProjectName,
+  type ProjectSettings,
+} from "./settings";
 import { searchText } from "./text-search";
 import {
   decodeText,
@@ -45,6 +50,7 @@ export interface SessionEvents {
   readonly treeChanged: (tree: readonly FileNode[]) => void;
   readonly fileChanged: (relativePath: string) => void;
   readonly sourcesChanged: () => void;
+  readonly nameChanged: (name: string) => void;
 }
 
 interface KnownFile {
@@ -131,10 +137,16 @@ export class ProjectSession {
   info(): ProjectInfo {
     return {
       root: this.root,
-      name: basename(this.root),
+      name: this.#displayName(),
       tree: this.#visibleTree(),
       autoCompile: this.#settings.autoCompile,
     };
+  }
+
+  async rename(name: string): Promise<void> {
+    await writeProjectName(this.root, name);
+    const stored = await readProjectSettings(this.root);
+    this.#applySettings({ ...this.#settings, name: stored.name });
   }
 
   async readFile(relativePath: string): Promise<string> {
@@ -271,7 +283,7 @@ export class ProjectSession {
 
   get pdfFileName(): string {
     const root = this.#compileState.rootFile;
-    return `${root === null ? this.info().name : basename(root).replace(/\.[^.]+$/, "")}.pdf`;
+    return `${root === null ? basename(this.root) : basename(root).replace(/\.[^.]+$/, "")}.pdf`;
   }
 
   async cleanBuild(): Promise<void> {
@@ -357,14 +369,20 @@ export class ProjectSession {
     if (this.#watcher === null) {
       return;
     }
+    let buildSettingsChanged = false;
     if (paths.has(SETTINGS_FILE_NAME)) {
-      this.#settings = await readProjectSettings(this.root);
+      const next = await readProjectSettings(this.root);
+      buildSettingsChanged =
+        next.rootFile !== this.#settings.rootFile ||
+        next.engine !== this.#settings.engine ||
+        next.autoCompile !== this.#settings.autoCompile;
+      this.#applySettings(next);
     }
     await this.#refreshTree();
     let sourcesChanged = false;
     for (const relativePath of paths) {
       const changed = await this.#detectExternalChange(relativePath);
-      sourcesChanged ||= changed;
+      sourcesChanged ||= changed && (relativePath !== SETTINGS_FILE_NAME || buildSettingsChanged);
     }
     if (sourcesChanged && this.#isOpen()) {
       this.events.sourcesChanged();
@@ -373,6 +391,19 @@ export class ProjectSession {
 
   #isOpen(): boolean {
     return this.#watcher !== null;
+  }
+
+  #displayName(): string {
+    return this.#settings.name ?? basename(this.root);
+  }
+
+  #applySettings(settings: ProjectSettings): void {
+    const previous = this.#displayName();
+    this.#settings = settings;
+    const name = this.#displayName();
+    if (name !== previous && this.#isOpen()) {
+      this.events.nameChanged(name);
+    }
   }
 
   async #detectExternalChange(relativePath: string): Promise<boolean> {
