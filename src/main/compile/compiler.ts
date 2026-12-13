@@ -1,5 +1,5 @@
-import { lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, join, posix } from "node:path";
+import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { basename, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { BUILD_DIR_NAME } from "../project/ignore";
 import type { Problem } from "../../shared/api";
 import type { ProjectSettings } from "../project/settings";
@@ -85,13 +85,39 @@ async function readOptional(path: string): Promise<Buffer | null> {
   }
 }
 
-async function removeAuxFiles(dir: string): Promise<void> {
-  const entries = await readdir(dir, { withFileTypes: true, recursive: true });
-  await Promise.all(
-    entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".aux"))
-      .map((entry) => rm(join(entry.parentPath, entry.name), { force: true })),
-  );
+function jobNameOf(rootFile: string): string {
+  return basename(rootFile, posix.extname(rootFile));
+}
+
+function isInside(dir: string, path: string): boolean {
+  const fromDir = relative(dir, path);
+  return !fromDir.startsWith("..") && !isAbsolute(fromDir);
+}
+
+async function removeRootBuildState(
+  root: string,
+  buildDir: string,
+  jobName: string,
+): Promise<void> {
+  const recorded = await readOptional(join(buildDir, `${jobName}.fls`));
+  const lines = recorded?.toString("utf8").split(/\r?\n/) ?? [];
+  const pwd = lines.find((line) => line.startsWith("PWD "))?.slice("PWD ".length);
+  const stale = new Set([
+    join(buildDir, `${jobName}.aux`),
+    join(buildDir, `${jobName}.fdb_latexmk`),
+  ]);
+  for (const line of lines) {
+    const path = /^(?:INPUT|OUTPUT) (.+\.aux)$/.exec(line)?.[1];
+    if (path === undefined) {
+      continue;
+    }
+    const underPwd = pwd !== undefined && isAbsolute(path) && isInside(pwd, path);
+    const resolved = resolve(root, underPwd ? relative(pwd, path) : path);
+    if (isInside(buildDir, resolved)) {
+      stale.add(resolved);
+    }
+  }
+  await Promise.all([...stale].map((path) => rm(path, { force: true })));
 }
 
 async function ensureRealDirectory(path: string): Promise<void> {
@@ -122,7 +148,7 @@ export interface PackageResolver {
 }
 
 export class Compiler {
-  #lastRunSucceeded = false;
+  readonly #succeededRoots = new Set<string>();
   #environment: { readonly latexmk: string; readonly env: Record<string, string> } | null = null;
 
   constructor(private readonly sources: CompilerSources) {}
@@ -189,8 +215,8 @@ export class Compiler {
     };
 
     let result = await runWith(options.force);
-    if (result.exitCode !== 0 && !result.timedOut && this.#lastRunSucceeded) {
-      await removeAuxFiles(this.buildDir);
+    if (result.exitCode !== 0 && !result.timedOut && this.#succeededRoots.has(rootFile)) {
+      await removeRootBuildState(this.sources.root, this.buildDir, jobNameOf(rootFile));
       result = await runWith(options.force);
     }
     const outcome = await this.#outcome(rootFile, result, started);
@@ -308,7 +334,7 @@ export class Compiler {
     result: ProcessResult,
     started: number,
   ): Promise<CompileOutcome> {
-    const jobName = basename(rootFile, posix.extname(rootFile));
+    const jobName = jobNameOf(rootFile);
     const logBytes = await readOptional(join(this.buildDir, `${jobName}.log`));
     const log = logBytes?.toString("utf8") ?? result.output;
     const pdf =
@@ -318,7 +344,7 @@ export class Compiler {
     const problems = [...parseLog(log, this.sources.root), ...parseToolOutput(result.output)];
 
     if (pdf === null) {
-      this.#lastRunSucceeded = false;
+      this.#succeededRoots.delete(rootFile);
       const message = result.timedOut
         ? "Compilation timed out and was stopped."
         : (firstErrorMessage(log) ??
@@ -338,7 +364,7 @@ export class Compiler {
         problems: withSummary,
       };
     }
-    this.#lastRunSucceeded = true;
+    this.#succeededRoots.add(rootFile);
     const snapshot = await this.#snapshotSynctex(jobName, pdf);
     return {
       ...snapshot,

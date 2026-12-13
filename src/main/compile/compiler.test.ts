@@ -1,7 +1,7 @@
-import { access, lstat, readdir, symlink, writeFile } from "node:fs/promises";
+import { access, lstat, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../project/settings";
 import { listDirectories, listFiles, readProjectTree } from "../project/tree";
 import { locateTexInstall } from "../tex/locate";
@@ -13,6 +13,21 @@ import {
   latexmkSummary,
   shellEscapeSetting,
 } from "./compiler";
+
+const runs = vi.hoisted(() => ({
+  before: null as ((args: readonly string[]) => Promise<void>) | null,
+}));
+
+vi.mock(import("./run-process"), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    runProcess: async (options: Parameters<typeof original.runProcess>[0]) => {
+      await runs.before?.(options.args);
+      return original.runProcess(options);
+    },
+  };
+});
 
 describe("shellEscapeSetting", () => {
   it("keeps a disabled system setting disabled and restricts everything else", () => {
@@ -226,5 +241,89 @@ describe.skipIf(tex === null)("Compiler with the installed latexmk", () => {
     const outcome = await compiler.compile();
     expect(outcome.status).toBe("failed");
     expect(outcome.message).toMatch(/No main file/);
+  });
+
+  describe("retrying after a failure", () => {
+    afterEach(() => {
+      runs.before = null;
+    });
+
+    const rootDocument = (section: string, body = "") =>
+      `\\documentclass{article}\n\\begin{document}\n\\include{sections/${section}}\n${body}\\end{document}\n`;
+
+    it("leaves another root's aux files alone and does not retry a root that never succeeded", async () => {
+      let active = "a.tex";
+      const { root, compiler } = await compilerFor(
+        {
+          "a.tex": rootDocument("x"),
+          "b.tex": rootDocument("y", "\\notacommand\n"),
+          "sections/x.tex": "x\n",
+          "sections/y.tex": "y\n",
+        },
+        { activeFile: () => active },
+      );
+      expect((await compiler.compile()).status).toBe("success");
+      const readAuxFilesOfA = () =>
+        Promise.all(
+          ["a.aux", "a.fdb_latexmk", "sections/x.aux"].map((file) =>
+            readFile(join(root, ".latexapp-build", file), "utf8"),
+          ),
+        );
+      const before = await readAuxFilesOfA();
+      let runsOfB = 0;
+      runs.before = (args) => {
+        if (args.includes("b.tex")) {
+          runsOfB += 1;
+        }
+        return Promise.resolve();
+      };
+      active = "b.tex";
+      expect((await compiler.compile()).status).toBe("failed");
+      expect(runsOfB).toBe(1);
+      expect(await readAuxFilesOfA()).toEqual(before);
+    }, 90_000);
+
+    it("removes only the failing root's own aux files before retrying it", async () => {
+      let active = "b.tex";
+      const { root, compiler } = await compilerFor(
+        {
+          "a.tex": rootDocument("x"),
+          "b.tex": rootDocument("y"),
+          "sections/x.tex": "x\n",
+          "sections/y.tex": "y\n",
+        },
+        { activeFile: () => active },
+      );
+      expect((await compiler.compile()).status).toBe("success");
+      active = "a.tex";
+      expect((await compiler.compile()).status).toBe("success");
+
+      const files = [
+        "a.aux",
+        "a.fdb_latexmk",
+        "sections/x.aux",
+        "b.aux",
+        "b.fdb_latexmk",
+        "sections/y.aux",
+      ];
+      const presentAtRunStart: string[][] = [];
+      runs.before = async (args) => {
+        if (!args.includes("a.tex")) {
+          return;
+        }
+        const present = await Promise.all(
+          files.map((file) =>
+            access(join(root, ".latexapp-build", file)).then(
+              () => true,
+              () => false,
+            ),
+          ),
+        );
+        presentAtRunStart.push(files.filter((_file, index) => present[index]));
+      };
+      await writeFile(join(root, "a.tex"), rootDocument("x", "\\notacommand\n"));
+      expect((await compiler.compile()).status).toBe("failed");
+      expect(presentAtRunStart).toEqual([files, ["b.aux", "b.fdb_latexmk", "sections/y.aux"]]);
+    }, 90_000);
   });
 });
