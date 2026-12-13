@@ -26,6 +26,7 @@ import { latexCompletionSource, type IndexGetter } from "./completions";
 import { conflictExtension, nextConflict, previousConflict } from "./conflict-view";
 import { EDITOR_FONT_FAMILY } from "./font";
 import { gitGutter } from "./git-gutter";
+import { todoHighlight } from "./todo-highlight";
 import { vimCompartment, vimExtension } from "./vim";
 
 export const externalReload = Annotation.define<boolean>();
@@ -143,6 +144,7 @@ export function latexExtensions(
     syntaxHighlighting(latexHighlight),
     editorTheme,
     conflictExtension(),
+    todoHighlight(),
     autocompletion({ override: [latexCompletionSource(getIndex)], activateOnTyping: true }),
     keymap.of([
       {

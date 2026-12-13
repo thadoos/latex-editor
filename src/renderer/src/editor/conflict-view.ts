@@ -185,7 +185,7 @@ export const previousConflict: StateCommand = stepTo(
   (blocks, head) => blocks.findLast((block) => block.from < head) ?? blocks.at(-1),
 );
 
-const tint = (token: string, share: number) =>
+export const tint = (token: string, share: number) =>
   `color-mix(in srgb, var(${token}) ${String(share)}%, transparent)`;
 
 const conflictTheme = EditorView.theme({
